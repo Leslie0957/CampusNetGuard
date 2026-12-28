@@ -1,7 +1,10 @@
 # 校园网登录工具（CampusNetGuard）
 
+[![Latest Release](https://img.shields.io/github/v/release/Leslie0957/CampusNetGuard?label=%E4%B8%8B%E8%BD%BD%E6%9C%80%E6%96%B0%E7%89%88&color=C41A21)](https://github.com/Leslie0957/CampusNetGuard/releases/latest)
 [![Build and Release](https://github.com/Leslie0957/CampusNetGuard/actions/workflows/release.yml/badge.svg)](https://github.com/Leslie0957/CampusNetGuard/actions/workflows/release.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+
+> **直接下载可执行程序（Windows 免安装单文件）**：👉 **[前往 Releases 下载最新版（校园网登录工具.exe）](https://github.com/Leslie0957/CampusNetGuard/releases/latest)**
 
 面向 **重庆人工智能学院（CQCAI）** Dr.COM 校园网认证环境的 Windows 轻量级校园网登录与自动守护工具。
 
@@ -14,7 +17,10 @@
 - **断网自动重登与休眠秒级恢复（后台守护）**
   - 按设定周期（`30 秒` / `60 秒` / `2 分钟` / `5 分钟`）检测校园网在线状态，掉线后自动直连认证网关完成重新登录，不受本机 HTTP 代理影响。
   - 自动监听电脑休眠唤醒与有线/WiFi 网络切换事件，约 3.5 秒网络就绪后立即检测并重登，无需等待完整轮询周期。
-  - 首次打开默认不自动守护；点击「开启守护」时弹出上线方式确认框，可选择以 **电脑端** 或 **手机端** 刷新登录一次后再进入守护；托盘菜单也支持「仅注销下线（暂停守护）」主动释放名额。
+  - 首次打开默认不自动守护；点击「开启守护」时弹出上线方式确认框，可选择以 **电脑端** 或 **手机端** 刷新登录一次后再进入守护。
+- **在线时长横幅与可收缩「守护设置」**
+  - 实时读取本校网关会话时长，顶部横幅精确显示**本次登录持续时间**与**预计下次重登时间**，支持一键关闭或随时通过开关恢复。
+  - 「守护设置」卡片首次配置时默认展开，开启守护后自动收起为精简摘要栏；展开后提供「开机自启动」「重连成功弹窗」「显示在线时长横幅」独立滑动开关，检测周期默认 `60 秒`。
 - **设备类型（UA）切换**
   - 在首页一键切换 **PC 端** 与 **移动端** 登录标识（带二次确认，确认后自动注销当前会话并以新设备标识重新登录）。
   - 完整联动 Dr.COM 认证所需的 `User-Agent`、`terminal_type`、`user_account` 前缀与 `callback` 参数，方便同一账号在多台电脑上分别使用 PC / 移动端名额，避免互相挤下线。
@@ -29,19 +35,19 @@
   - 账号密码仅保存在本机 `%APPDATA%\CampusNetGuard\config.json`，密码使用 **Windows DPAPI（CurrentUser）** 加密，不保存明文。
   - 支持最小化到系统托盘后台运行及 Windows 开机静默自启动（`--minimized`），移动程序位置后启动时自动修复自启动路径。
 - **重连成功通知（全屏防打扰与静默开关）**
-  - 每次守护重连成功时，非全屏状态下弹出提示框，清晰显示本次重连时间与预计下一次重连时间；弹窗左下角支持勾选「不再弹出此框」，并可随时在托盘菜单重新开启；
+  - 每次守护重连成功时，非全屏状态下弹出提示框，清晰显示本次重连时间与预计下一次重连时间；弹窗左下角支持勾选「不再弹出此框」，并可随时在「守护设置」中通过开关重新开启；
   - 若当前处于全屏游戏/视频/演示模式，不弹出窗口打断画面，改为在底部任务栏与系统托盘状态栏增加闪烁图标提醒，点击即可查看详情。
 - **版本管理与软件内一键自更新**
   - 通过根目录 `VERSION` 与 `CHANGELOG.md` 统一管理语义化版本（`vMAJOR.MINOR.PATCH`）与更新公告。
   - 启动 5 秒后及之后每 4 小时静默检测 GitHub Releases 新版本（支持 `ETag` / `304` 节省配额）；检测到新版时自动在**软件最顶部显示更新横幅**（隐藏在托盘且非全屏时还会弹出一次轻量气泡提醒），支持在软件内点击「一键更新」自动下载、校验 `SHA256SUMS.txt` 并原位替换重启。
-  - 也可随时点击顶部或托盘菜单中的「检查更新」手动查询。
+  - 也可随时点击软件右上角「检查更新」手动查询；系统托盘右键菜单精简为「打开主界面」与「退出」。
 
 ---
 
 ## 使用方法
 
 ### 方式一：直接下载运行（推荐）
-1. 前往本仓库的 **Releases** 页面下载最新版的 `校园网登录工具.exe`。
+1. 前往 **[Releases 最新版页面](https://github.com/Leslie0957/CampusNetGuard/releases/latest)** 下载 `CampusNetGuard-v*-win.exe`（`校园网登录工具`）。
 2. 连接到本校校园网（有线或校园 WiFi），双击运行。
 3. 输入自己的学号/工号与校园网密码，选择 `PC 端` 或 `移动端`，点击 **开启守护** 并确认上线方式即可。
 

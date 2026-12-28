@@ -794,6 +794,9 @@ namespace CampusNetGuard
         public int PortalPort { get; set; }
         public bool StartWithWindows { get; set; }
         public bool? ShowReconnectPopup { get; set; }
+        public bool? ShowSessionBanner { get; set; }
+        public bool? HasStartedGuardOnce { get; set; }
+        public long LastLoginUtcTicks { get; set; }
 
         public static AppConfig CreateDefault()
         {
@@ -812,6 +815,9 @@ namespace CampusNetGuard
             c.PortalPort = 801;
             c.StartWithWindows = false;
             c.ShowReconnectPopup = true;
+            c.ShowSessionBanner = true;
+            c.HasStartedGuardOnce = false;
+            c.LastLoginUtcTicks = 0;
             return c;
         }
     }
@@ -899,6 +905,8 @@ namespace CampusNetGuard
             if (cfg.ScheduleHour < 0 || cfg.ScheduleHour > 23) cfg.ScheduleHour = 4;
             if (cfg.ScheduleMinute < 0 || cfg.ScheduleMinute > 59) cfg.ScheduleMinute = 0;
             if (!cfg.ShowReconnectPopup.HasValue) cfg.ShowReconnectPopup = true;
+            if (!cfg.ShowSessionBanner.HasValue) cfg.ShowSessionBanner = true;
+            if (!cfg.HasStartedGuardOnce.HasValue) cfg.HasStartedGuardOnce = cfg.GuardEnabled;
 
             cfg.StartWithWindows = IsAutoStartEnabled();
             return cfg;
@@ -1000,6 +1008,7 @@ namespace CampusNetGuard
     {
         public bool PortalReachable;
         public bool IsOnline;
+        public long ActiveSessionSeconds;
         public string ClientIp;
         public string ClientMac;
         public string OnlineMac;
@@ -1008,6 +1017,11 @@ namespace CampusNetGuard
         public string VlanId;
         public string RawSummary;
         public string ErrorMessage;
+
+        public PortalStatus()
+        {
+            ActiveSessionSeconds = -1;
+        }
     }
 
     internal sealed class AuthResult
@@ -1159,6 +1173,14 @@ namespace CampusNetGuard
             return defVal;
         }
 
+        private static long GetLong(Dictionary<string, object> d, string key, long defVal)
+        {
+            string s = GetStr(d, key);
+            long val;
+            if (long.TryParse(s, out val)) return val;
+            return defVal;
+        }
+
         private static string GetLocalIPv4Fallback(out string physicalMac)
         {
             physicalMac = "";
@@ -1282,6 +1304,22 @@ namespace CampusNetGuard
 
                         string vid = GetStr(dict, "vid");
                         if (!string.IsNullOrEmpty(vid)) st.VlanId = vid;
+                        if (st.IsOnline)
+                        {
+                            long actt = GetLong(dict, "actt", -1);
+                            if (actt > 0 && actt < 100000000L)
+                            {
+                                st.ActiveSessionSeconds = actt;
+                            }
+                            else
+                            {
+                                long oltime = GetLong(dict, "oltime", -1);
+                                if (oltime > 0 && oltime < 100000000L)
+                                {
+                                    st.ActiveSessionSeconds = oltime;
+                                }
+                            }
+                        }
                         st.RawSummary = st.IsOnline ? "在线" : "未登录";
                         lastEx = null;
                         break;
@@ -1972,6 +2010,110 @@ namespace CampusNetGuard
         }
     }
 
+    internal sealed class ToggleSwitch : Control
+    {
+        private static readonly Color OnFill = Color.FromArgb(24, 148, 76);
+        private static readonly Color OnHover = Color.FromArgb(18, 128, 64);
+        private static readonly Color OffFill = Color.FromArgb(203, 210, 220);
+        private static readonly Color OffHover = Color.FromArgb(180, 189, 202);
+
+        private bool _checked = false;
+        private bool _hover = false;
+        public event EventHandler CheckedChanged;
+
+        public bool Checked
+        {
+            get { return _checked; }
+            set
+            {
+                if (_checked != value)
+                {
+                    _checked = value;
+                    Invalidate();
+                    if (CheckedChanged != null) CheckedChanged(this, EventArgs.Empty);
+                }
+            }
+        }
+
+        public ToggleSwitch()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable | ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent;
+            Cursor = Cursors.Hand;
+        }
+
+        protected override void OnClick(EventArgs e)
+        {
+            if (!Enabled) return;
+            Checked = !Checked;
+            base.OnClick(e);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter)
+            {
+                OnClick(EventArgs.Empty);
+            }
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            base.OnMouseEnter(e);
+            _hover = true;
+            Invalidate();
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            _hover = false;
+            Invalidate();
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            Color bg = (Parent != null && Parent.BackColor != Color.Transparent) ? Parent.BackColor : Color.White;
+            using (SolidBrush br = new SolidBrush(bg))
+            {
+                e.Graphics.FillRectangle(br, ClientRectangle);
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+            float w = Math.Max(10f, Width - 1f);
+            float h = Math.Max(8f, Height - 1f);
+            RectangleF trackRect = new RectangleF(0.5f, 0.5f, w - 0.5f, h - 0.5f);
+            float radius = trackRect.Height / 2f;
+
+            Color trackColor = _checked ? (_hover ? OnHover : OnFill) : (_hover ? OffHover : OffFill);
+            using (GraphicsPath path = UiDraw.CreateRoundedRect(trackRect, radius))
+            using (SolidBrush br = new SolidBrush(trackColor))
+            {
+                e.Graphics.FillPath(br, path);
+            }
+
+            float pad = Math.Max(2f, trackRect.Height * 0.14f);
+            float knobD = Math.Max(4f, trackRect.Height - pad * 2f);
+            float knobX = _checked ? (trackRect.Right - pad - knobD) : (trackRect.X + pad);
+            float knobY = trackRect.Y + pad;
+
+            using (SolidBrush shadowBr = new SolidBrush(Color.FromArgb(28, 0, 0, 0)))
+            {
+                e.Graphics.FillEllipse(shadowBr, knobX, knobY + 0.8f, knobD, knobD);
+            }
+            using (SolidBrush knobBr = new SolidBrush(Color.White))
+            {
+                e.Graphics.FillEllipse(knobBr, knobX, knobY, knobD, knobD);
+            }
+        }
+    }
+
     internal sealed class DayPillButton : Control
     {
         private static readonly Color ActiveFill = Color.FromArgb(253, 240, 241);
@@ -2488,6 +2630,10 @@ namespace CampusNetGuard
         private readonly float _dpiScale;
         private readonly UpdateCheckResult _info;
         private readonly Action _onBeginSelfRestart;
+        private readonly TextBox _txtNotes;
+        private readonly Label _lblToggleDetail;
+        private readonly string _briefNotes;
+        private readonly string _detailNotes;
         private readonly Panel _progressPanel;
         private readonly Label _lblProgress;
         private readonly Panel _progressTrack;
@@ -2496,6 +2642,7 @@ namespace CampusNetGuard
         private readonly RoundedButton _btnPage;
         private readonly RoundedButton _btnAction;
 
+        private bool _showingDetail = false;
         private bool _progressVisible = false;
         private int _progressPercent = 0;
         private volatile bool _isUpdating = false;
@@ -2517,9 +2664,10 @@ namespace CampusNetGuard
             _dpiScale = dpiScale > 0 ? dpiScale : 1.0f;
             _info = info;
             _onBeginSelfRestart = onBeginSelfRestart;
+            ParseReleaseNotes(info != null ? info.ReleaseNotes : "", out _briefNotes, out _detailNotes);
 
             AutoScaleMode = AutoScaleMode.None;
-            Text = "发现新版本";
+            Text = "软件更新";
             Font = new Font("Microsoft YaHei UI", 9.2F, FontStyle.Regular);
             BackColor = Color.White;
             ForeColor = Color.FromArgb(31, 35, 41);
@@ -2546,12 +2694,34 @@ namespace CampusNetGuard
             Controls.Add(lblTitle);
 
             Label lblSub = new Label();
-            lblSub.Text = string.Format("当前版本：v{0} · 版本更新公告", info.CurrentVersion);
+            lblSub.Text = string.Format("当前 v{0}  →  最新 v{1}", info.CurrentVersion, info.LatestVersion);
             lblSub.Font = new Font("Microsoft YaHei UI", 8.8F, FontStyle.Regular);
             lblSub.ForeColor = Color.FromArgb(107, 114, 128);
             lblSub.Location = new Point(S(20), S(44));
-            lblSub.Size = new Size(S(400), S(20));
+            lblSub.Size = new Size(S(290), S(20));
             Controls.Add(lblSub);
+
+            bool hasDetailToggle = !string.IsNullOrEmpty(_detailNotes) &&
+                !string.Equals(_briefNotes, _detailNotes, StringComparison.Ordinal);
+
+            _lblToggleDetail = new Label();
+            _lblToggleDetail.Text = "详细说明 ▸";
+            _lblToggleDetail.Font = new Font("Microsoft YaHei UI", 8.4F, FontStyle.Regular);
+            _lblToggleDetail.ForeColor = Color.FromArgb(120, 128, 140);
+            _lblToggleDetail.Location = new Point(S(328), S(44));
+            _lblToggleDetail.Size = new Size(S(92), S(20));
+            _lblToggleDetail.TextAlign = ContentAlignment.MiddleRight;
+            _lblToggleDetail.Cursor = Cursors.Hand;
+            _lblToggleDetail.Visible = hasDetailToggle;
+            _lblToggleDetail.MouseEnter += delegate { _lblToggleDetail.ForeColor = BrandRed; };
+            _lblToggleDetail.MouseLeave += delegate { _lblToggleDetail.ForeColor = Color.FromArgb(120, 128, 140); };
+            _lblToggleDetail.Click += delegate
+            {
+                _showingDetail = !_showingDetail;
+                ApplyNotesText(_showingDetail ? _detailNotes : _briefNotes, _showingDetail);
+                _lblToggleDetail.Text = _showingDetail ? "返回简要 ▾" : "详细说明 ▸";
+            };
+            Controls.Add(_lblToggleDetail);
 
             RoundedPanel noteBox = new RoundedPanel();
             noteBox.Location = new Point(S(20), S(70));
@@ -2562,18 +2732,17 @@ namespace CampusNetGuard
             noteBox.BorderWidth = 1f;
             Controls.Add(noteBox);
 
-            TextBox txtNotes = new TextBox();
-            txtNotes.Multiline = true;
-            txtNotes.ReadOnly = true;
-            txtNotes.ScrollBars = ScrollBars.Vertical;
-            txtNotes.BorderStyle = BorderStyle.None;
-            txtNotes.BackColor = noteBox.FillColor;
-            txtNotes.ForeColor = Color.FromArgb(55, 65, 81);
-            txtNotes.Font = new Font("Microsoft YaHei UI", 8.6F);
-            txtNotes.Location = new Point(S(10), S(8));
-            txtNotes.Size = new Size(S(380), S(100));
-            txtNotes.Text = FormatNotesForDisplay(info.ReleaseNotes);
-            noteBox.Controls.Add(txtNotes);
+            _txtNotes = new TextBox();
+            _txtNotes.Multiline = true;
+            _txtNotes.ReadOnly = true;
+            _txtNotes.BorderStyle = BorderStyle.None;
+            _txtNotes.BackColor = noteBox.FillColor;
+            _txtNotes.ForeColor = Color.FromArgb(55, 65, 81);
+            _txtNotes.Font = new Font("Microsoft YaHei UI", 8.8F);
+            _txtNotes.Location = new Point(S(12), S(10));
+            _txtNotes.Size = new Size(S(376), S(96));
+            noteBox.Controls.Add(_txtNotes);
+            ApplyNotesText(_briefNotes, false);
 
             _progressPanel = new Panel();
             _progressPanel.Location = new Point(S(20), S(194));
@@ -2693,9 +2862,20 @@ namespace CampusNetGuard
 
             Shown += delegate
             {
-                txtNotes.SelectionLength = 0;
+                _txtNotes.SelectionLength = 0;
                 ActiveControl = _btnAction;
             };
+        }
+
+        private void ApplyNotesText(string text, bool forceScrollBar)
+        {
+            if (_txtNotes == null) return;
+            string safe = text ?? "";
+            int lineCount = safe.Split('\n').Length;
+            _txtNotes.ScrollBars = (forceScrollBar || lineCount > 5) ? ScrollBars.Vertical : ScrollBars.None;
+            _txtNotes.Text = safe;
+            _txtNotes.SelectionStart = 0;
+            _txtNotes.SelectionLength = 0;
         }
 
         private void EnsureProgressPanelVisible()
@@ -2808,14 +2988,142 @@ namespace CampusNetGuard
             });
         }
 
-        private static string FormatNotesForDisplay(string raw)
+        public static void ParseReleaseNotes(string raw, out string brief, out string detail)
         {
-            if (string.IsNullOrEmpty(raw)) return "包含功能改进与问题修复。";
-            string s = raw.Replace("\r\n", "\n");
-            s = Regex.Replace(s, @"(?m)^#{1,4}\s*(.+)$", "【$1】");
-            s = s.Replace("**", "");
-            s = Regex.Replace(s, @"(?m)^-\s+", "• ");
-            return s.Replace("\n", "\r\n").Trim();
+            const string fallback = "• 包含功能改进与问题修复。";
+            if (string.IsNullOrEmpty(raw))
+            {
+                brief = fallback;
+                detail = fallback;
+                return;
+            }
+
+            // 1. 去掉 GitHub Actions 自动附加的文件校验页脚（--- + ### 文件校验...）
+            string normalized = raw.Replace("\r\n", "\n").Trim();
+            Match footerMatch = Regex.Match(normalized, @"(?m)^\s*---\s*\n+\s*#{1,4}\s*文件校验[\s\S]*$");
+            if (footerMatch.Success)
+            {
+                normalized = normalized.Substring(0, footerMatch.Index).Trim();
+            }
+            else
+            {
+                Match footerOnly = Regex.Match(normalized, @"(?m)^\s*#{1,4}\s*文件校验[\s\S]*$");
+                if (footerOnly.Success)
+                {
+                    normalized = normalized.Substring(0, footerOnly.Index).Trim();
+                }
+            }
+
+            if (string.IsNullOrEmpty(normalized))
+            {
+                brief = fallback;
+                detail = fallback;
+                return;
+            }
+
+            string[] lines = normalized.Split('\n');
+            List<string> explicitBrief = new List<string>();
+            List<string> explicitDetail = new List<string>();
+            bool inBriefSection = false;
+            bool foundBriefSection = false;
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = lines[i].Trim();
+                Match hdr = Regex.Match(line, @"^#{1,4}\s*(.+)$");
+                if (hdr.Success)
+                {
+                    string h = hdr.Groups[1].Value.Trim();
+                    if (h == "更新摘要" || h == "简要更新" || h == "摘要" || h == "更新简介")
+                    {
+                        inBriefSection = true;
+                        foundBriefSection = true;
+                        continue;
+                    }
+                    inBriefSection = false;
+                    explicitDetail.Add("【" + h + "】");
+                    continue;
+                }
+
+                if (string.IsNullOrEmpty(line))
+                {
+                    if (!inBriefSection && explicitDetail.Count > 0 && explicitDetail[explicitDetail.Count - 1] != "")
+                    {
+                        explicitDetail.Add("");
+                    }
+                    continue;
+                }
+
+                string clean = CleanMarkdownInline(line);
+                if (Regex.IsMatch(clean, @"^[-*•]\s+"))
+                {
+                    clean = "• " + Regex.Replace(clean, @"^[-*•]\s+", "").Trim();
+                }
+
+                if (inBriefSection)
+                {
+                    explicitBrief.Add(clean);
+                }
+                else
+                {
+                    explicitDetail.Add(clean);
+                }
+            }
+
+            string detailStr = string.Join("\r\n", explicitDetail.ToArray()).Trim();
+            string briefStr;
+
+            if (foundBriefSection && explicitBrief.Count > 0)
+            {
+                briefStr = string.Join("\r\n", explicitBrief.ToArray()).Trim();
+                if (string.IsNullOrEmpty(detailStr)) detailStr = briefStr;
+            }
+            else
+            {
+                // 旧版或未写「更新摘要」的 Release：自动提炼每条更新的短标题作为简洁版
+                List<string> autoBrief = new List<string>();
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string line = lines[i].Trim();
+                    if (!Regex.IsMatch(line, @"^[-*•]\s+")) continue;
+                    string item = CleanMarkdownInline(Regex.Replace(line, @"^[-*•]\s+", "").Trim());
+                    if (string.IsNullOrEmpty(item)) continue;
+
+                    int colon = item.IndexOf('：');
+                    if (colon < 0) colon = item.IndexOf(':');
+                    if (colon > 1 && colon <= 26)
+                    {
+                        item = item.Substring(0, colon).Trim();
+                    }
+                    else
+                    {
+                        int stop = item.IndexOf('。');
+                        if (stop > 4 && stop <= 32)
+                        {
+                            item = item.Substring(0, stop).Trim();
+                        }
+                        else if (item.Length > 30)
+                        {
+                            item = item.Substring(0, 29).Trim() + "…";
+                        }
+                    }
+                    autoBrief.Add("• " + item);
+                }
+
+                briefStr = autoBrief.Count > 0
+                    ? string.Join("\r\n", autoBrief.ToArray()).Trim()
+                    : (string.IsNullOrEmpty(detailStr) ? fallback : detailStr);
+                if (string.IsNullOrEmpty(detailStr)) detailStr = briefStr;
+            }
+
+            brief = string.IsNullOrEmpty(briefStr) ? fallback : briefStr;
+            detail = string.IsNullOrEmpty(detailStr) ? brief : detailStr;
+        }
+
+        private static string CleanMarkdownInline(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return s.Replace("**", "").Replace("`", "").Trim();
         }
 
         private static void OpenSafeUrl(string url)
@@ -3016,7 +3324,7 @@ namespace CampusNetGuard
 
         private static string FormatInterval(int seconds)
         {
-            if (seconds >= 60 && seconds % 60 == 0)
+            if (seconds >= 120 && seconds % 60 == 0)
             {
                 return (seconds / 60) + " 分钟";
             }
@@ -3059,6 +3367,70 @@ namespace CampusNetGuard
             }
 
             return "未配置自动重连";
+        }
+
+        public static string ComputeBannerNextReconnectText(AppConfig cfg, DateTime nowLocal, DateTime lastDropCheckUtc)
+        {
+            if (cfg == null || !cfg.GuardEnabled)
+            {
+                return "未开启自动守护";
+            }
+
+            if (cfg.ScheduledRefreshEnabled && cfg.ScheduleDays != null && cfg.ScheduleDays.Length > 0)
+            {
+                HashSet<int> daySet = new HashSet<int>(cfg.ScheduleDays);
+                for (int offset = 0; offset <= 7; offset++)
+                {
+                    DateTime cand = nowLocal.Date.AddDays(offset)
+                        .AddHours(cfg.ScheduleHour)
+                        .AddMinutes(cfg.ScheduleMinute);
+                    if (cand <= nowLocal) continue;
+                    if (!daySet.Contains((int)cand.DayOfWeek)) continue;
+
+                    string dayLabel;
+                    if (offset == 0) dayLabel = "今天";
+                    else if (offset == 1) dayLabel = "明天";
+                    else dayLabel = string.Format("{0:MM-dd}（{1}）", cand, GetChineseDayName(cand.DayOfWeek));
+
+                    string suffix = cfg.AutoRecoverOnDrop ? "定时刷新 / 断网自动重登" : "定时刷新";
+                    string sep = (offset <= 1) ? " " : "";
+                    return string.Format("{0}{1}{2:HH:mm}（{3}）", dayLabel, sep, cand, suffix);
+                }
+            }
+
+            if (cfg.AutoRecoverOnDrop)
+            {
+                if (lastDropCheckUtc != DateTime.MinValue)
+                {
+                    DateTime nextCheck = lastDropCheckUtc.ToLocalTime().AddSeconds(cfg.CheckIntervalSeconds);
+                    if (nextCheck < nowLocal) nextCheck = nowLocal.AddSeconds(cfg.CheckIntervalSeconds);
+                    return string.Format("断网自动重登（下次检测 {0:HH:mm:ss} · 每 {1}）", nextCheck, FormatInterval(cfg.CheckIntervalSeconds));
+                }
+                return string.Format("断网自动重登（每 {0} 检测）", FormatInterval(cfg.CheckIntervalSeconds));
+            }
+
+            return "未配置自动重连";
+        }
+
+        public static string FormatDuration(TimeSpan elapsed)
+        {
+            if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
+            int totalDays = (int)elapsed.TotalDays;
+            if (totalDays >= 1)
+            {
+                return string.Format("{0} 天 {1} 小时 {2:D2} 分 {3:D2} 秒", totalDays, elapsed.Hours, elapsed.Minutes, elapsed.Seconds);
+            }
+            int totalHours = (int)elapsed.TotalHours;
+            if (totalHours >= 1)
+            {
+                return string.Format("{0} 小时 {1:D2} 分 {2:D2} 秒", totalHours, elapsed.Minutes, elapsed.Seconds);
+            }
+            int totalMins = (int)elapsed.TotalMinutes;
+            if (totalMins >= 1)
+            {
+                return string.Format("{0} 分 {1:D2} 秒", totalMins, elapsed.Seconds);
+            }
+            return string.Format("{0} 秒", elapsed.Seconds);
         }
     }
 
@@ -3603,6 +3975,12 @@ namespace CampusNetGuard
         private int _consecutiveNetErrors = 0;
         private DateTime _lastDropCheckUtc = DateTime.MinValue;
         private DateTime _nextAutoUpdateCheckUtc = DateTime.MaxValue;
+        private readonly DateTime _appStartUtc = DateTime.UtcNow;
+        private DateTime _sessionStartUtc = DateTime.MinValue;
+        private bool _sessionFromGateway = false;
+        private bool _isCurrentlyOnline = false;
+        private bool _hasStatusCheckedOnce = false;
+        private bool _guardSettingsExpanded = true;
         private string _lastScheduleMinuteKey = "";
         private string _cachedUpdateETag = "";
         private string _notifiedUpdateVersion = "";
@@ -3615,9 +3993,15 @@ namespace CampusNetGuard
         private Panel _updateBanner;
         private Label _lblBannerText;
         private Panel _contentHost;
+        private Panel _headerPanel;
+        private Panel _sessionBanner;
+        private Label _lblSessionDuration;
+        private Label _lblSessionNext;
+        private RoundedButton _btnCloseSessionBanner;
         private StatusPill _statusPill;
         private Label _lblSubStatus;
         private RoundedButton _btnCheckUpdate;
+        private RoundedPanel _cardCred;
         private TextBox _txtUser;
         private TextBox _txtPass;
         private RoundedButton _btnTogglePass;
@@ -3627,21 +4011,30 @@ namespace CampusNetGuard
         private Font _fontToggleNormal;
         private Font _fontToggleBold;
 
+        private RoundedPanel _cardMode;
+        private Panel _panelModeHeader;
+        private Label _lblModeSummary;
+        private Label _lblModeChevron;
+        private Panel _divModeHeader;
+        private Panel _panelModeBody;
         private CheckBox _chkAutoRecover;
         private ComboBox _cboInterval;
         private CheckBox _chkScheduled;
         private DayPillButton[] _chkDays;
         private DateTimePicker _dtpTime;
-        private CheckBox _chkAutoStart;
+        private ToggleSwitch _chkAutoStart;
+        private ToggleSwitch _chkReconnectPopup;
+        private ToggleSwitch _chkShowSessionBanner;
+        private bool _suppressPrefCheckEvents = false;
 
         private RoundedButton _btnToggleGuard;
         private RoundedButton _btnCheckNow;
+        private RoundedPanel _cardLog;
         private TextBox _txtLog;
 
         private NotifyIcon _trayIcon;
-        private ToolStripMenuItem _mnuToggleGuard;
-        private ToolStripMenuItem _mnuReconnectPopup;
         private System.Windows.Forms.Timer _tickTimer;
+        private System.Windows.Forms.Timer _sessionUiTimer;
         private System.Windows.Forms.Timer _quickCheckTimer;
         private string _quickCheckReason = "";
         private bool _lastTrayTipWasUpdate = false;
@@ -3737,13 +4130,28 @@ namespace CampusNetGuard
             _tickTimer.Tick += OnTimerTick;
             _tickTimer.Start();
 
+            _sessionUiTimer = new System.Windows.Forms.Timer();
+            _sessionUiTimer.Interval = 1000;
+            _sessionUiTimer.Tick += delegate
+            {
+                if (Visible && IsSessionBannerEnabled())
+                {
+                    UpdateSessionBannerText();
+                }
+            };
+            _sessionUiTimer.Start();
+
             // 启动 5 秒后静默检查一次 GitHub 新版本，之后每 4 小时自动轮询一次
             _nextAutoUpdateCheckUtc = DateTime.UtcNow.AddSeconds(5);
+
+            bool shouldStartExpanded = !(_cfg.GuardEnabled || (_cfg.HasStartedGuardOnce.HasValue && _cfg.HasStartedGuardOnce.Value));
+            SetGuardSettingsExpanded(shouldStartExpanded, true);
 
             if (_cfg.GuardEnabled && !string.IsNullOrEmpty(_cfg.Username) && !string.IsNullOrEmpty(ConfigStore.DecryptPassword(_cfg.PasswordEncrypted)))
             {
                 AppendLog("自动守护已启动。");
                 UpdateGuardButtonVisual();
+                UpdateSessionBannerText();
                 TriggerCheckAsync(true, false);
             }
             else
@@ -3751,7 +4159,10 @@ namespace CampusNetGuard
                 _cfg.GuardEnabled = false;
                 UpdateGuardButtonVisual();
                 SetStatus("未开启守护", "", IdleGray);
+                UpdateSessionBannerText();
                 AppendLog("就绪。");
+                // 只读探测当前是否已在线，以便横幅立即同步真实在线时长（绝不自动登录）
+                TriggerCheckAsync(false, true);
             }
         }
 
@@ -3906,20 +4317,20 @@ namespace CampusNetGuard
             Controls.Add(_contentHost);
 
             // Header Banner
-            Panel header = new Panel();
-            header.BackColor = Color.White;
-            header.Location = new Point(0, 0);
-            header.Size = new Size(S(500), S(76));
-            header.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            header.Resize += delegate { header.Invalidate(); };
-            header.Paint += delegate(object s, PaintEventArgs e)
+            _headerPanel = new Panel();
+            _headerPanel.BackColor = Color.White;
+            _headerPanel.Location = new Point(0, 0);
+            _headerPanel.Size = new Size(S(500), S(76));
+            _headerPanel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _headerPanel.Resize += delegate { _headerPanel.Invalidate(); };
+            _headerPanel.Paint += delegate(object s, PaintEventArgs e)
             {
                 using (Pen p = new Pen(Color.FromArgb(232, 235, 240)))
                 {
-                    e.Graphics.DrawLine(p, 0, header.Height - 1, header.Width, header.Height - 1);
+                    e.Graphics.DrawLine(p, 0, _headerPanel.Height - 1, _headerPanel.Width, _headerPanel.Height - 1);
                 }
             };
-            _contentHost.Controls.Add(header);
+            _contentHost.Controls.Add(_headerPanel);
 
             PictureBox picLogo = new PictureBox();
             picLogo.Location = new Point(S(20), S(16));
@@ -3934,7 +4345,7 @@ namespace CampusNetGuard
             {
                 picLogo.Image = appIcon.ToBitmap();
             }
-            header.Controls.Add(picLogo);
+            _headerPanel.Controls.Add(picLogo);
 
             Label lblTitle = new Label();
             lblTitle.Text = "校园网登录工具";
@@ -3942,7 +4353,7 @@ namespace CampusNetGuard
             lblTitle.ForeColor = Color.FromArgb(24, 28, 34);
             lblTitle.AutoSize = true;
             lblTitle.Location = new Point(S(76), S(13));
-            header.Controls.Add(lblTitle);
+            _headerPanel.Controls.Add(lblTitle);
 
             Label lblVer = new Label();
             lblVer.Text = "v" + AppMeta.CurrentVersion;
@@ -3950,7 +4361,7 @@ namespace CampusNetGuard
             lblVer.ForeColor = Color.FromArgb(148, 156, 168);
             lblVer.AutoSize = true;
             lblVer.Location = new Point(lblTitle.Left + lblTitle.PreferredWidth + S(4), S(18));
-            header.Controls.Add(lblVer);
+            _headerPanel.Controls.Add(lblVer);
 
             _btnCheckUpdate = new RoundedButton();
             _btnCheckUpdate.Text = "检查更新";
@@ -3967,13 +4378,13 @@ namespace CampusNetGuard
             _btnCheckUpdate.ForeColor = Color.FromArgb(75, 85, 99);
             _btnCheckUpdate.DotSize = S(5);
             _btnCheckUpdate.Click += delegate { TriggerUpdateCheckAsync(false); };
-            header.Controls.Add(_btnCheckUpdate);
+            _headerPanel.Controls.Add(_btnCheckUpdate);
 
             _statusPill = new StatusPill(_dpiScale);
             _statusPill.Location = new Point(S(76), S(42));
             _statusPill.Size = new Size(S(110), S(22));
             _statusPill.SetState("未开启守护", IdleGray);
-            header.Controls.Add(_statusPill);
+            _headerPanel.Controls.Add(_statusPill);
 
             _lblSubStatus = new Label();
             _lblSubStatus.Text = "";
@@ -3984,12 +4395,73 @@ namespace CampusNetGuard
             _lblSubStatus.Location = new Point(S(270), S(42));
             _lblSubStatus.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _lblSubStatus.TextAlign = ContentAlignment.MiddleRight;
-            header.Controls.Add(_lblSubStatus);
+            _headerPanel.Controls.Add(_lblSubStatus);
+
+            // Dismissible Session Duration & Next Reconnect Banner
+            _sessionBanner = new Panel();
+            _sessionBanner.BackColor = Color.FromArgb(248, 249, 251);
+            _sessionBanner.Location = new Point(0, S(76));
+            _sessionBanner.Size = new Size(S(500), S(46));
+            _sessionBanner.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _sessionBanner.Resize += delegate { _sessionBanner.Invalidate(); };
+            _sessionBanner.Paint += delegate(object s, PaintEventArgs e)
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                int dot = S(7);
+                Color dotCol = _isCurrentlyOnline ? OkGreen : IdleGray;
+                using (SolidBrush br = new SolidBrush(dotCol))
+                {
+                    e.Graphics.FillEllipse(br, S(18), S(11), dot, dot);
+                }
+                Color lineCol = _isCurrentlyOnline ? Color.FromArgb(218, 236, 224) : Color.FromArgb(232, 235, 240);
+                using (Pen p = new Pen(lineCol))
+                {
+                    e.Graphics.DrawLine(p, 0, _sessionBanner.Height - 1, _sessionBanner.Width, _sessionBanner.Height - 1);
+                }
+            };
+            _contentHost.Controls.Add(_sessionBanner);
+
+            _lblSessionDuration = new Label();
+            _lblSessionDuration.Text = "本次登录持续：正在同步...";
+            _lblSessionDuration.Font = new Font("Microsoft YaHei UI", 8.8F, FontStyle.Bold);
+            _lblSessionDuration.ForeColor = Color.FromArgb(75, 85, 99);
+            _lblSessionDuration.BackColor = Color.Transparent;
+            _lblSessionDuration.Location = new Point(S(32), S(5));
+            _lblSessionDuration.Size = new Size(S(426), S(19));
+            _lblSessionDuration.AutoEllipsis = true;
+            _lblSessionDuration.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _sessionBanner.Controls.Add(_lblSessionDuration);
+
+            _lblSessionNext = new Label();
+            _lblSessionNext.Text = "预计下次重登：未开启自动守护";
+            _lblSessionNext.Font = new Font("Microsoft YaHei UI", 8.0F, FontStyle.Regular);
+            _lblSessionNext.ForeColor = Color.FromArgb(107, 114, 128);
+            _lblSessionNext.BackColor = Color.Transparent;
+            _lblSessionNext.Location = new Point(S(32), S(24));
+            _lblSessionNext.Size = new Size(S(426), S(17));
+            _lblSessionNext.AutoEllipsis = true;
+            _lblSessionNext.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _sessionBanner.Controls.Add(_lblSessionNext);
+
+            _btnCloseSessionBanner = new RoundedButton();
+            _btnCloseSessionBanner.Text = "×";
+            _btnCloseSessionBanner.Font = new Font("Microsoft YaHei UI", 9.6F, FontStyle.Bold);
+            _btnCloseSessionBanner.Location = new Point(S(462), S(11));
+            _btnCloseSessionBanner.Size = new Size(S(24), S(24));
+            _btnCloseSessionBanner.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _btnCloseSessionBanner.CornerRadius = S(6);
+            _btnCloseSessionBanner.FillColor = _sessionBanner.BackColor;
+            _btnCloseSessionBanner.HoverColor = Color.FromArgb(232, 236, 240);
+            _btnCloseSessionBanner.PressColor = Color.FromArgb(220, 225, 232);
+            _btnCloseSessionBanner.ForeColor = Color.FromArgb(130, 140, 152);
+            _btnCloseSessionBanner.Click += delegate { SetSessionBannerVisible(false); };
+            _sessionBanner.Controls.Add(_btnCloseSessionBanner);
+            _toolTip.SetToolTip(_btnCloseSessionBanner, "隐藏时间横幅（可在「守护设置」重新开启）");
 
             // Card 1: 账号与设备类型
-            RoundedPanel cardCred = CreateCard(S(18), S(90), S(464), S(152));
-            cardCred.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            _contentHost.Controls.Add(cardCred);
+            _cardCred = CreateCard(S(18), S(134), S(464), S(152));
+            _cardCred.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _contentHost.Controls.Add(_cardCred);
 
             Label lblUser = new Label();
             lblUser.Text = "学号 / 工号";
@@ -3997,11 +4469,11 @@ namespace CampusNetGuard
             lblUser.Location = new Point(S(18), S(16));
             lblUser.Size = new Size(S(84), S(34));
             lblUser.TextAlign = ContentAlignment.MiddleLeft;
-            cardCred.Controls.Add(lblUser);
+            _cardCred.Controls.Add(lblUser);
 
             RoundedPanel userWrap = CreateInputWrap(S(106), S(16), S(340), S(34), out _txtUser);
             userWrap.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            cardCred.Controls.Add(userWrap);
+            _cardCred.Controls.Add(userWrap);
 
             Label lblPass = new Label();
             lblPass.Text = "校园网密码";
@@ -4009,12 +4481,12 @@ namespace CampusNetGuard
             lblPass.Location = new Point(S(18), S(60));
             lblPass.Size = new Size(S(84), S(34));
             lblPass.TextAlign = ContentAlignment.MiddleLeft;
-            cardCred.Controls.Add(lblPass);
+            _cardCred.Controls.Add(lblPass);
 
             RoundedPanel passWrap = CreateInputWrap(S(106), S(60), S(274), S(34), out _txtPass);
             passWrap.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             _txtPass.UseSystemPasswordChar = true;
-            cardCred.Controls.Add(passWrap);
+            _cardCred.Controls.Add(passWrap);
 
             _btnTogglePass = new RoundedButton();
             _btnTogglePass.Text = "显示";
@@ -4034,7 +4506,7 @@ namespace CampusNetGuard
                 _txtPass.UseSystemPasswordChar = !_txtPass.UseSystemPasswordChar;
                 _btnTogglePass.Text = _txtPass.UseSystemPasswordChar ? "显示" : "隐藏";
             };
-            cardCred.Controls.Add(_btnTogglePass);
+            _cardCred.Controls.Add(_btnTogglePass);
 
             Label lblDevice = new Label();
             lblDevice.Text = "设备类型";
@@ -4042,7 +4514,7 @@ namespace CampusNetGuard
             lblDevice.Location = new Point(S(18), S(104));
             lblDevice.Size = new Size(S(84), S(34));
             lblDevice.TextAlign = ContentAlignment.MiddleLeft;
-            cardCred.Controls.Add(lblDevice);
+            _cardCred.Controls.Add(lblDevice);
 
             RoundedPanel segTrack = new RoundedPanel();
             segTrack.Location = new Point(S(106), S(104));
@@ -4052,7 +4524,7 @@ namespace CampusNetGuard
             segTrack.FillColor = Color.FromArgb(241, 243, 246);
             segTrack.BorderColor = Color.Transparent;
             segTrack.BorderWidth = 0f;
-            cardCred.Controls.Add(segTrack);
+            _cardCred.Controls.Add(segTrack);
 
             _btnUaPc = new RoundedButton();
             _btnUaPc.CornerRadius = S(6);
@@ -4084,68 +4556,140 @@ namespace CampusNetGuard
             _toolTip.SetToolTip(_btnUaPc, "PC 端\n" + DeviceProfile.PcUserAgent);
             _toolTip.SetToolTip(_btnUaMobile, "移动端\n" + DeviceProfile.MobileUserAgent);
 
-            // Card 2: 守护设置
-            RoundedPanel cardMode = CreateCard(S(18), S(254), S(464), S(162));
-            cardMode.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            _contentHost.Controls.Add(cardMode);
+            // Card 2: 守护设置（可收缩）
+            _cardMode = CreateCard(S(18), S(298), S(464), S(198));
+            _cardMode.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _contentHost.Controls.Add(_cardMode);
+
+            _panelModeHeader = new Panel();
+            _panelModeHeader.BackColor = Color.White;
+            _panelModeHeader.Location = new Point(S(8), S(2));
+            _panelModeHeader.Size = new Size(S(448), S(36));
+            _panelModeHeader.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _panelModeHeader.Cursor = Cursors.Hand;
+            _cardMode.Controls.Add(_panelModeHeader);
+
+            Label lblModeTitle = new Label();
+            lblModeTitle.Text = "守护设置";
+            lblModeTitle.Font = new Font("Microsoft YaHei UI", 9.3F, FontStyle.Bold);
+            lblModeTitle.ForeColor = Color.FromArgb(31, 35, 41);
+            lblModeTitle.BackColor = Color.White;
+            lblModeTitle.Location = new Point(S(10), 0);
+            lblModeTitle.Size = new Size(S(64), S(36));
+            lblModeTitle.TextAlign = ContentAlignment.MiddleLeft;
+            lblModeTitle.Cursor = Cursors.Hand;
+            _panelModeHeader.Controls.Add(lblModeTitle);
+
+            _lblModeSummary = new Label();
+            _lblModeSummary.Text = "";
+            _lblModeSummary.Font = new Font("Microsoft YaHei UI", 8.3F, FontStyle.Regular);
+            _lblModeSummary.ForeColor = Color.FromArgb(120, 128, 140);
+            _lblModeSummary.BackColor = Color.White;
+            _lblModeSummary.Location = new Point(S(76), 0);
+            _lblModeSummary.Size = new Size(S(304), S(36));
+            _lblModeSummary.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _lblModeSummary.TextAlign = ContentAlignment.MiddleLeft;
+            _lblModeSummary.AutoEllipsis = true;
+            _lblModeSummary.Cursor = Cursors.Hand;
+            _panelModeHeader.Controls.Add(_lblModeSummary);
+
+            _lblModeChevron = new Label();
+            _lblModeChevron.Text = "收起 ▴";
+            _lblModeChevron.Font = new Font("Microsoft YaHei UI", 8.4F, FontStyle.Regular);
+            _lblModeChevron.ForeColor = Color.FromArgb(107, 114, 128);
+            _lblModeChevron.BackColor = Color.White;
+            _lblModeChevron.Location = new Point(S(384), 0);
+            _lblModeChevron.Size = new Size(S(54), S(36));
+            _lblModeChevron.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _lblModeChevron.TextAlign = ContentAlignment.MiddleRight;
+            _lblModeChevron.Cursor = Cursors.Hand;
+            _panelModeHeader.Controls.Add(_lblModeChevron);
+
+            EventHandler toggleModeHandler = delegate
+            {
+                SetGuardSettingsExpanded(!_guardSettingsExpanded, true);
+            };
+            EventHandler modeEnter = delegate { _lblModeChevron.ForeColor = BrandRed; };
+            EventHandler modeLeave = delegate { _lblModeChevron.ForeColor = Color.FromArgb(107, 114, 128); };
+            Control[] modeHeaderParts = new Control[] { _panelModeHeader, lblModeTitle, _lblModeSummary, _lblModeChevron };
+            for (int i = 0; i < modeHeaderParts.Length; i++)
+            {
+                modeHeaderParts[i].Click += toggleModeHandler;
+                modeHeaderParts[i].MouseEnter += modeEnter;
+                modeHeaderParts[i].MouseLeave += modeLeave;
+            }
+
+            _divModeHeader = new Panel();
+            _divModeHeader.BackColor = Color.FromArgb(238, 240, 244);
+            _divModeHeader.Location = new Point(S(18), S(39));
+            _divModeHeader.Size = new Size(S(428), Math.Max(1, S(1)));
+            _divModeHeader.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _cardMode.Controls.Add(_divModeHeader);
+
+            _panelModeBody = new Panel();
+            _panelModeBody.BackColor = Color.White;
+            _panelModeBody.Location = new Point(S(8), S(40));
+            _panelModeBody.Size = new Size(S(448), S(214));
+            _panelModeBody.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _cardMode.Controls.Add(_panelModeBody);
 
             _chkAutoRecover = new CheckBox();
             _chkAutoRecover.Text = "断网自动重登";
             _chkAutoRecover.Font = new Font("Microsoft YaHei UI", 9.5F, FontStyle.Bold);
-            _chkAutoRecover.Location = new Point(S(18), S(15));
+            _chkAutoRecover.Location = new Point(S(10), S(12));
             _chkAutoRecover.AutoSize = true;
             _chkAutoRecover.Checked = true;
             _chkAutoRecover.CheckedChanged += OnModeSettingChanged;
-            cardMode.Controls.Add(_chkAutoRecover);
+            _panelModeBody.Controls.Add(_chkAutoRecover);
 
             _cboInterval = new ComboBox();
             _cboInterval.DropDownStyle = ComboBoxStyle.DropDownList;
-            _cboInterval.Location = new Point(S(354), S(13));
+            _cboInterval.Location = new Point(S(346), S(10));
             _cboInterval.Size = new Size(S(92), S(28));
             _cboInterval.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _cboInterval.Items.AddRange(new object[] { "30 秒", "60 秒", "2 分钟", "5 分钟" });
             _cboInterval.SelectedIndex = 1;
             _cboInterval.SelectedIndexChanged += OnModeSettingChanged;
-            cardMode.Controls.Add(_cboInterval);
+            _panelModeBody.Controls.Add(_cboInterval);
 
             Label lblInt = new Label();
             lblInt.Text = "检测周期";
             lblInt.ForeColor = Color.FromArgb(107, 114, 128);
             lblInt.Font = new Font("Microsoft YaHei UI", 8.8F, FontStyle.Regular);
-            lblInt.Location = new Point(S(284), _cboInterval.Top);
+            lblInt.Location = new Point(S(276), _cboInterval.Top);
             lblInt.Size = new Size(S(64), _cboInterval.Height);
             lblInt.TextAlign = ContentAlignment.MiddleRight;
             lblInt.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            cardMode.Controls.Add(lblInt);
+            _panelModeBody.Controls.Add(lblInt);
 
             Panel div1 = new Panel();
             div1.BackColor = Color.FromArgb(238, 240, 244);
-            div1.Location = new Point(S(18), S(49));
+            div1.Location = new Point(S(10), S(46));
             div1.Size = new Size(S(428), Math.Max(1, S(1)));
             div1.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            cardMode.Controls.Add(div1);
+            _panelModeBody.Controls.Add(div1);
 
             _chkScheduled = new CheckBox();
             _chkScheduled.Text = "定时刷新重登";
             _chkScheduled.Font = new Font("Microsoft YaHei UI", 9.5F, FontStyle.Bold);
-            _chkScheduled.Location = new Point(S(18), S(60));
+            _chkScheduled.Location = new Point(S(10), S(57));
             _chkScheduled.AutoSize = true;
             _chkScheduled.CheckedChanged += delegate(object s, EventArgs ev)
             {
                 UpdateScheduleControlsEnabled();
                 OnModeSettingChanged(s, ev);
             };
-            cardMode.Controls.Add(_chkScheduled);
+            _panelModeBody.Controls.Add(_chkScheduled);
 
             _dtpTime = new DateTimePicker();
             _dtpTime.Format = DateTimePickerFormat.Custom;
             _dtpTime.CustomFormat = "HH:mm";
             _dtpTime.ShowUpDown = true;
-            _dtpTime.Location = new Point(S(354), S(57));
+            _dtpTime.Location = new Point(S(346), S(54));
             _dtpTime.Size = new Size(S(92), S(28));
             _dtpTime.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _dtpTime.ValueChanged += OnModeSettingChanged;
-            cardMode.Controls.Add(_dtpTime);
+            _panelModeBody.Controls.Add(_dtpTime);
 
             string[] dayLabels = new string[] { "一", "二", "三", "四", "五", "六", "日" };
             int[] dayValues = new int[] { 1, 2, 3, 4, 5, 6, 0 };
@@ -4159,17 +4703,17 @@ namespace CampusNetGuard
                 dp.Font = dayFont;
                 dp.CornerRadius = S(6);
                 dp.CheckedChanged += OnModeSettingChanged;
-                cardMode.Controls.Add(dp);
+                _panelModeBody.Controls.Add(dp);
                 _chkDays[i] = dp;
             }
 
             Action layoutDays = delegate
             {
-                int left = S(18);
-                int avail = Math.Max(S(240), cardMode.Width - left * 2);
+                int left = S(10);
+                int avail = Math.Max(S(240), _panelModeBody.Width - left * 2);
                 int gap = S(7);
                 int w = (avail - gap * 6) / 7;
-                int y = S(92);
+                int y = S(89);
                 int h = S(26);
                 for (int i = 0; i < 7; i++)
                 {
@@ -4180,28 +4724,24 @@ namespace CampusNetGuard
                 }
             };
             layoutDays();
-            cardMode.Resize += delegate { layoutDays(); };
+            _panelModeBody.Resize += delegate { layoutDays(); };
 
             Panel div2 = new Panel();
             div2.BackColor = Color.FromArgb(238, 240, 244);
-            div2.Location = new Point(S(18), S(126));
+            div2.Location = new Point(S(10), S(121));
             div2.Size = new Size(S(428), Math.Max(1, S(1)));
             div2.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            cardMode.Controls.Add(div2);
+            _panelModeBody.Controls.Add(div2);
 
-            _chkAutoStart = new CheckBox();
-            _chkAutoStart.Text = "开机自启动";
-            _chkAutoStart.ForeColor = Color.FromArgb(55, 65, 81);
-            _chkAutoStart.Location = new Point(S(18), S(133));
-            _chkAutoStart.AutoSize = true;
-            _chkAutoStart.CheckedChanged += OnAutoStartCheckedChanged;
-            cardMode.Controls.Add(_chkAutoStart);
+            _chkAutoStart = AddToggleSettingRow(_panelModeBody, "开机自启动", S(129), OnAutoStartCheckedChanged);
+            _chkReconnectPopup = AddToggleSettingRow(_panelModeBody, "重连成功弹窗", S(157), OnReconnectPopupCheckChanged);
+            _chkShowSessionBanner = AddToggleSettingRow(_panelModeBody, "显示在线时长横幅", S(185), OnShowSessionBannerCheckChanged);
 
             // Action Buttons
             _btnToggleGuard = new RoundedButton();
             _btnToggleGuard.Text = "开启守护";
             _btnToggleGuard.Font = new Font("Microsoft YaHei UI", 10.2F, FontStyle.Bold);
-            _btnToggleGuard.Location = new Point(S(18), S(428));
+            _btnToggleGuard.Location = new Point(S(18), S(508));
             _btnToggleGuard.Size = new Size(S(338), S(42));
             _btnToggleGuard.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             _btnToggleGuard.CornerRadius = S(9);
@@ -4215,7 +4755,7 @@ namespace CampusNetGuard
             _btnCheckNow = new RoundedButton();
             _btnCheckNow.Text = "立即检测";
             _btnCheckNow.Font = new Font("Microsoft YaHei UI", 9.4F, FontStyle.Regular);
-            _btnCheckNow.Location = new Point(S(366), S(428));
+            _btnCheckNow.Location = new Point(S(366), S(508));
             _btnCheckNow.Size = new Size(S(116), S(42));
             _btnCheckNow.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _btnCheckNow.CornerRadius = S(9);
@@ -4233,9 +4773,9 @@ namespace CampusNetGuard
             _contentHost.Controls.Add(_btnCheckNow);
 
             // Log Card
-            RoundedPanel cardLog = CreateCard(S(18), S(482), S(464), S(108));
-            cardLog.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            _contentHost.Controls.Add(cardLog);
+            _cardLog = CreateCard(S(18), S(562), S(464), S(108));
+            _cardLog.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            _contentHost.Controls.Add(_cardLog);
 
             Label lblLogTitle = new Label();
             lblLogTitle.Text = "运行日志";
@@ -4243,7 +4783,7 @@ namespace CampusNetGuard
             lblLogTitle.ForeColor = Color.FromArgb(107, 114, 128);
             lblLogTitle.Location = new Point(S(14), S(10));
             lblLogTitle.AutoSize = true;
-            cardLog.Controls.Add(lblLogTitle);
+            _cardLog.Controls.Add(lblLogTitle);
 
             RoundedButton btnClearLog = new RoundedButton();
             btnClearLog.Text = "清空";
@@ -4260,7 +4800,7 @@ namespace CampusNetGuard
             {
                 if (_txtLog != null && !_txtLog.IsDisposed) _txtLog.Clear();
             };
-            cardLog.Controls.Add(btnClearLog);
+            _cardLog.Controls.Add(btnClearLog);
 
             _txtLog = new TextBox();
             _txtLog.Multiline = true;
@@ -4273,7 +4813,7 @@ namespace CampusNetGuard
             _txtLog.Location = new Point(S(14), S(32));
             _txtLog.Size = new Size(S(436), S(66));
             _txtLog.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            cardLog.Controls.Add(_txtLog);
+            _cardLog.Controls.Add(_txtLog);
 
             Rectangle workArea = Screen.PrimaryScreen.WorkingArea;
             int maxClientH = workArea.Height - S(64);
@@ -4282,53 +4822,9 @@ namespace CampusNetGuard
                 ClientSize = new Size(ClientSize.Width, maxClientH);
             }
 
-            // System Tray Icon & Context Menu
+            // System Tray Icon & Context Menu（仅保留打开主界面与退出）
             ContextMenuStrip trayMenu = new ContextMenuStrip();
             trayMenu.Items.Add("打开主界面", null, delegate { RestoreFromTray(); });
-            trayMenu.Items.Add("立即检测", null, delegate { TriggerCheckAsync(true, false); });
-            trayMenu.Items.Add("注销并重登", null, delegate
-            {
-                if (ShowConfirm("确认重登", "确定注销并重新登录？", "网络可能会短暂断开数秒。", "确认重登"))
-                {
-                    TriggerRefreshNowAsync("手动刷新");
-                }
-            });
-            trayMenu.Items.Add("仅注销下线（暂停守护）", null, delegate
-            {
-                if (_isBusy)
-                {
-                    MessageBox.Show(
-                        Visible ? (IWin32Window)this : null,
-                        "当前正在执行网络检测或认证，请稍候。",
-                        "提示",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Information);
-                    return;
-                }
-                if (ShowConfirm("确认注销", "确定注销校园网并暂停自动守护？", "下线后不会自动重登，如需恢复请手动开启守护。", "确认注销"))
-                {
-                    SaveUiToConfig(false);
-                    TriggerLogoutOnlyAsync();
-                }
-            });
-            trayMenu.Items.Add(new ToolStripSeparator());
-            _mnuToggleGuard = new ToolStripMenuItem("暂停守护", null, delegate { OnToggleGuardClick(null, EventArgs.Empty); });
-            trayMenu.Items.Add(_mnuToggleGuard);
-            _mnuReconnectPopup = new ToolStripMenuItem("重连成功弹窗提醒");
-            _mnuReconnectPopup.Click += delegate
-            {
-                bool nextVal = !IsReconnectPopupEnabled();
-                _cfg.ShowReconnectPopup = nextVal;
-                ConfigStore.Save(_cfg);
-                SyncReconnectPopupMenuState();
-                if (_reconnectNoticeForm != null && !_reconnectNoticeForm.IsDisposed)
-                {
-                    _reconnectNoticeForm.SyncPopupSetting(nextVal);
-                }
-                AppendLog(nextVal ? "已开启重连成功弹窗提醒。" : "已关闭重连成功弹窗提醒。");
-            };
-            trayMenu.Items.Add(_mnuReconnectPopup);
-            trayMenu.Items.Add("检查更新", null, delegate { TriggerUpdateCheckAsync(false); });
             trayMenu.Items.Add("退出", null, delegate { ExitApplication(); });
 
             _trayIcon = new NotifyIcon();
@@ -4346,6 +4842,30 @@ namespace CampusNetGuard
                     OpenPendingUpdateDialog();
                 }
             };
+        }
+
+        private ToggleSwitch AddToggleSettingRow(Panel parent, string labelText, int y, EventHandler onChanged)
+        {
+            Label lbl = new Label();
+            lbl.Text = labelText;
+            lbl.Font = new Font("Microsoft YaHei UI", 9.0F, FontStyle.Regular);
+            lbl.ForeColor = Color.FromArgb(55, 65, 81);
+            lbl.BackColor = Color.White;
+            lbl.Location = new Point(S(10), y);
+            lbl.Size = new Size(S(220), S(24));
+            lbl.TextAlign = ContentAlignment.MiddleLeft;
+            lbl.Cursor = Cursors.Hand;
+            parent.Controls.Add(lbl);
+
+            ToggleSwitch sw = new ToggleSwitch();
+            sw.Location = new Point(S(402), y + S(2));
+            sw.Size = new Size(S(36), S(20));
+            sw.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            if (onChanged != null) sw.CheckedChanged += onChanged;
+            parent.Controls.Add(sw);
+
+            lbl.Click += delegate { sw.Checked = !sw.Checked; };
+            return sw;
         }
 
         private RoundedPanel CreateCard(int x, int y, int w, int h)
@@ -4404,6 +4924,10 @@ namespace CampusNetGuard
         {
             Show();
             WindowState = FormWindowState.Normal;
+            if (IsSessionBannerEnabled())
+            {
+                UpdateSessionBannerText();
+            }
             Activate();
             BringToFront();
         }
@@ -4415,6 +4939,12 @@ namespace CampusNetGuard
             try { NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged; } catch { }
             try { _showEvent.Set(); } catch { }
             if (_tickTimer != null) _tickTimer.Stop();
+            if (_sessionUiTimer != null)
+            {
+                _sessionUiTimer.Stop();
+                _sessionUiTimer.Dispose();
+                _sessionUiTimer = null;
+            }
             if (_quickCheckTimer != null)
             {
                 _quickCheckTimer.Stop();
@@ -4496,8 +5026,281 @@ namespace CampusNetGuard
             _chkAutoStart.Checked = _cfg.StartWithWindows;
             _chkAutoStart.CheckedChanged += OnAutoStartCheckedChanged;
 
-            SyncReconnectPopupMenuState();
+            SyncPreferenceCheckboxes();
             UpdateScheduleControlsEnabled();
+            UpdateGuardModeSummary();
+        }
+
+        private bool IsSessionBannerEnabled()
+        {
+            return !_cfg.ShowSessionBanner.HasValue || _cfg.ShowSessionBanner.Value;
+        }
+
+        private void SyncPreferenceCheckboxes()
+        {
+            _suppressPrefCheckEvents = true;
+            try
+            {
+                if (_chkReconnectPopup != null)
+                {
+                    _chkReconnectPopup.Checked = IsReconnectPopupEnabled();
+                }
+                if (_chkShowSessionBanner != null)
+                {
+                    _chkShowSessionBanner.Checked = IsSessionBannerEnabled();
+                }
+            }
+            finally
+            {
+                _suppressPrefCheckEvents = false;
+            }
+        }
+
+        private void OnReconnectPopupCheckChanged(object sender, EventArgs e)
+        {
+            if (!_uiReady || _suppressPrefCheckEvents || _chkReconnectPopup == null) return;
+            bool showPopup = _chkReconnectPopup.Checked;
+            _cfg.ShowReconnectPopup = showPopup;
+            ConfigStore.Save(_cfg);
+            if (_reconnectNoticeForm != null && !_reconnectNoticeForm.IsDisposed)
+            {
+                _reconnectNoticeForm.SyncPopupSetting(showPopup);
+            }
+            AppendLog(showPopup ? "已开启重连成功弹窗提醒。" : "已关闭重连成功弹窗提醒。");
+        }
+
+        private void OnShowSessionBannerCheckChanged(object sender, EventArgs e)
+        {
+            if (!_uiReady || _suppressPrefCheckEvents || _chkShowSessionBanner == null) return;
+            SetSessionBannerVisible(_chkShowSessionBanner.Checked);
+        }
+
+        private void SetSessionBannerVisible(bool visible)
+        {
+            _cfg.ShowSessionBanner = visible;
+            ConfigStore.Save(_cfg);
+            SyncPreferenceCheckboxes();
+            if (visible)
+            {
+                UpdateSessionBannerText();
+            }
+            RelayoutMainContent(true);
+            AppendLog(visible ? "已显示在线时长横幅。" : "已隐藏在线时长横幅（可在「守护设置」重新开启）。");
+        }
+
+        private void SetGuardSettingsExpanded(bool expanded, bool adjustWindowHeight)
+        {
+            _guardSettingsExpanded = expanded;
+            if (_divModeHeader != null) _divModeHeader.Visible = expanded;
+            if (_panelModeBody != null) _panelModeBody.Visible = expanded;
+            if (_lblModeChevron != null) _lblModeChevron.Text = expanded ? "收起 ▴" : "展开 ▾";
+            if (_lblModeSummary != null) _lblModeSummary.Visible = !expanded;
+            UpdateGuardModeSummary();
+            RelayoutMainContent(adjustWindowHeight);
+        }
+
+        private void UpdateGuardModeSummary()
+        {
+            if (_lblModeSummary == null) return;
+            List<string> parts = new List<string>();
+            if (_chkAutoRecover != null && _chkAutoRecover.Checked)
+            {
+                int sec = GetSelectedIntervalSeconds();
+                string iv = (sec >= 120 && sec % 60 == 0) ? ((sec / 60) + " 分钟") : (sec + " 秒");
+                parts.Add("断网重登 " + iv);
+            }
+            if (_chkScheduled != null && _chkScheduled.Checked && _dtpTime != null)
+            {
+                parts.Add("定时 " + _dtpTime.Value.ToString("HH:mm"));
+            }
+            if (_chkAutoStart != null && _chkAutoStart.Checked)
+            {
+                parts.Add("开机自启");
+            }
+            _lblModeSummary.Text = parts.Count > 0 ? string.Join(" · ", parts.ToArray()) : "未启用守护项";
+        }
+
+        private void RelayoutMainContent(bool adjustWindowHeight)
+        {
+            if (_contentHost == null || _headerPanel == null || _cardCred == null || _cardMode == null || _cardLog == null) return;
+
+            SuspendLayout();
+            _contentHost.SuspendLayout();
+            try
+            {
+                int topBannerH = (_updateBanner != null && _updateBanner.Visible) ? _updateBanner.Height : 0;
+                if (_updateBanner != null && _updateBanner.Visible)
+                {
+                    _updateBanner.Width = ClientSize.Width;
+                }
+
+                int y = _headerPanel.Height;
+                bool showSession = IsSessionBannerEnabled();
+                if (_sessionBanner != null)
+                {
+                    _sessionBanner.Visible = showSession;
+                    if (showSession)
+                    {
+                        _sessionBanner.Location = new Point(0, y);
+                        _sessionBanner.Width = _contentHost.Width;
+                        y += _sessionBanner.Height;
+                    }
+                }
+
+                y += S(12);
+                _cardCred.Top = y;
+                y += _cardCred.Height + S(12);
+
+                int modeH = _guardSettingsExpanded ? S(258) : S(40);
+                _cardMode.Top = y;
+                _cardMode.Height = modeH;
+                y += modeH + S(12);
+
+                _btnToggleGuard.Top = y;
+                _btnCheckNow.Top = y;
+                y += _btnToggleGuard.Height + S(12);
+
+                int logTop = y;
+                int idealLogH = S(108);
+                int bottomPad = S(14);
+                int minLogH = S(74);
+
+                int frameChromeH = Height - ClientSize.Height;
+                if (frameChromeH < S(24)) frameChromeH = S(39);
+
+                int minClientH = topBannerH + logTop + minLogH + bottomPad;
+                int targetClientH = topBannerH + logTop + idealLogH + bottomPad;
+
+                Rectangle workArea = Screen.PrimaryScreen.WorkingArea;
+                int maxClientH = workArea.Height - S(64);
+                if (maxClientH >= S(420))
+                {
+                    if (targetClientH > maxClientH) targetClientH = maxClientH;
+                    if (minClientH > maxClientH) minClientH = maxClientH;
+                }
+
+                _cardLog.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+                MinimumSize = new Size(S(476), Math.Max(S(380), minClientH + frameChromeH));
+
+                if (adjustWindowHeight)
+                {
+                    ClientSize = new Size(ClientSize.Width, targetClientH);
+                }
+                else if (ClientSize.Height < minClientH)
+                {
+                    ClientSize = new Size(ClientSize.Width, minClientH);
+                }
+
+                _contentHost.Location = new Point(0, topBannerH);
+                _contentHost.Size = new Size(ClientSize.Width, Math.Max(S(200), ClientSize.Height - topBannerH));
+
+                _cardLog.Top = logTop;
+                _cardLog.Height = Math.Max(minLogH, _contentHost.Height - logTop - bottomPad);
+                _cardLog.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            }
+            finally
+            {
+                _contentHost.ResumeLayout(true);
+                ResumeLayout(true);
+            }
+        }
+
+        private void UpdateSessionBannerText()
+        {
+            if (_sessionBanner == null || _lblSessionDuration == null || _lblSessionNext == null) return;
+
+            Color bg = _isCurrentlyOnline ? Color.FromArgb(244, 250, 246) : Color.FromArgb(248, 249, 251);
+            if (_sessionBanner.BackColor != bg)
+            {
+                _sessionBanner.BackColor = bg;
+                _lblSessionDuration.BackColor = bg;
+                _lblSessionNext.BackColor = bg;
+                if (_btnCloseSessionBanner != null)
+                {
+                    _btnCloseSessionBanner.FillColor = bg;
+                    _btnCloseSessionBanner.Invalidate();
+                }
+                _sessionBanner.Invalidate(true);
+            }
+
+            if (_isCurrentlyOnline && _sessionStartUtc != DateTime.MinValue)
+            {
+                TimeSpan dur = DateTime.UtcNow - _sessionStartUtc;
+                _lblSessionDuration.Text = "本次登录持续：" + ScheduleHelper.FormatDuration(dur);
+                _lblSessionDuration.ForeColor = Color.FromArgb(24, 28, 34);
+                if (_toolTip != null)
+                {
+                    string srcLabel = _sessionFromGateway ? "网关实时同步 · 登录于 " : "自登录/启动起计时 · 起始于 ";
+                    _toolTip.SetToolTip(_lblSessionDuration, srcLabel + _sessionStartUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"));
+                }
+            }
+            else if (_hasStatusCheckedOnce)
+            {
+                _lblSessionDuration.Text = "本次登录持续：当前未在线";
+                _lblSessionDuration.ForeColor = Color.FromArgb(107, 114, 128);
+                if (_toolTip != null) _toolTip.SetToolTip(_lblSessionDuration, "");
+            }
+            else
+            {
+                _lblSessionDuration.Text = "本次登录持续：正在同步...";
+                _lblSessionDuration.ForeColor = Color.FromArgb(107, 114, 128);
+            }
+
+            _lblSessionNext.Text = "预计下次重登：" + ScheduleHelper.ComputeBannerNextReconnectText(_cfg, DateTime.Now, _lastDropCheckUtc);
+        }
+
+        private void SyncSessionOnOnline(PortalStatus st)
+        {
+            _isCurrentlyOnline = true;
+            _hasStatusCheckedOnce = true;
+
+            if (st != null && st.ActiveSessionSeconds > 0)
+            {
+                DateTime gwStart = DateTime.UtcNow.AddSeconds(-st.ActiveSessionSeconds);
+                if (_sessionStartUtc == DateTime.MinValue || Math.Abs((gwStart - _sessionStartUtc).TotalSeconds) > 5)
+                {
+                    _sessionStartUtc = gwStart;
+                }
+                _sessionFromGateway = true;
+            }
+            else if (_sessionStartUtc == DateTime.MinValue)
+            {
+                if (_cfg.LastLoginUtcTicks > 0)
+                {
+                    try
+                    {
+                        DateTime persisted = new DateTime(_cfg.LastLoginUtcTicks, DateTimeKind.Utc);
+                        if (persisted <= DateTime.UtcNow && (DateTime.UtcNow - persisted).TotalDays < 30)
+                        {
+                            _sessionStartUtc = persisted;
+                        }
+                        else
+                        {
+                            _sessionStartUtc = _appStartUtc;
+                        }
+                    }
+                    catch
+                    {
+                        _sessionStartUtc = _appStartUtc;
+                    }
+                }
+                else
+                {
+                    _sessionStartUtc = _appStartUtc;
+                }
+                _sessionFromGateway = false;
+            }
+
+            UpdateSessionBannerText();
+        }
+
+        private void MarkSessionOffline()
+        {
+            _isCurrentlyOnline = false;
+            _hasStatusCheckedOnce = true;
+            _sessionStartUtc = DateTime.MinValue;
+            _sessionFromGateway = false;
+            UpdateSessionBannerText();
         }
 
         private bool IsReconnectPopupEnabled()
@@ -4505,21 +5308,13 @@ namespace CampusNetGuard
             return !_cfg.ShowReconnectPopup.HasValue || _cfg.ShowReconnectPopup.Value;
         }
 
-        private void SyncReconnectPopupMenuState()
-        {
-            if (_mnuReconnectPopup != null)
-            {
-                _mnuReconnectPopup.Checked = IsReconnectPopupEnabled();
-            }
-        }
-
         private void OnReconnectPopupQuietChanged(bool quiet)
         {
             bool showPopup = !quiet;
             _cfg.ShowReconnectPopup = showPopup;
             ConfigStore.Save(_cfg);
-            SyncReconnectPopupMenuState();
-            AppendLog(showPopup ? "已开启重连成功弹窗提醒。" : "已关闭重连成功弹窗提醒（可在托盘菜单重新开启）。");
+            SyncPreferenceCheckboxes();
+            AppendLog(showPopup ? "已开启重连成功弹窗提醒。" : "已关闭重连成功弹窗提醒（可在「守护设置」重新开启）。");
         }
 
         private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
@@ -4726,6 +5521,8 @@ namespace CampusNetGuard
         {
             if (!_uiReady) return;
             SaveUiToConfig(false);
+            UpdateGuardModeSummary();
+            UpdateSessionBannerText();
         }
 
         private void OnAutoStartCheckedChanged(object sender, EventArgs e)
@@ -4735,6 +5532,7 @@ namespace CampusNetGuard
                 ConfigStore.SetAutoStart(_chkAutoStart.Checked);
                 _cfg.StartWithWindows = _chkAutoStart.Checked;
                 ConfigStore.Save(_cfg);
+                UpdateGuardModeSummary();
                 AppendLog(_chkAutoStart.Checked ? "已开启开机自启动（静默托盘启动）。" : "已取消开机自启动。");
             }
             catch (Exception ex)
@@ -4752,6 +5550,7 @@ namespace CampusNetGuard
                 ConfigStore.Save(_cfg);
                 UpdateGuardButtonVisual();
                 SetStatus("守护已暂停", "", IdleGray);
+                UpdateSessionBannerText();
                 AppendLog("已暂停守护。");
             }
             else
@@ -4781,8 +5580,11 @@ namespace CampusNetGuard
                 _backoffUntilTick = 0;
                 _kickTracker.Reset();
                 _cfg.GuardEnabled = true;
+                _cfg.HasStartedGuardOnce = true;
                 SaveUiToConfig(false);
                 UpdateGuardButtonVisual();
+                SetGuardSettingsExpanded(false, true);
+                UpdateSessionBannerText();
 
                 DeviceProfile prof = DeviceProfile.FromId(_cfg.DeviceType);
                 AppendLog(string.Format("已开启守护（{0}），正在刷新登录...", prof.ShortName));
@@ -4798,7 +5600,6 @@ namespace CampusNetGuard
                 _btnToggleGuard.FillColor = OkGreen;
                 _btnToggleGuard.HoverColor = OkGreenHover;
                 _btnToggleGuard.PressColor = OkGreenHover;
-                _mnuToggleGuard.Text = "暂停守护";
             }
             else
             {
@@ -4806,7 +5607,6 @@ namespace CampusNetGuard
                 _btnToggleGuard.FillColor = BrandRed;
                 _btnToggleGuard.HoverColor = BrandRedHover;
                 _btnToggleGuard.PressColor = BrandRedHover;
-                _mnuToggleGuard.Text = "开启守护";
             }
             _btnToggleGuard.Invalidate();
         }
@@ -4915,6 +5715,7 @@ namespace CampusNetGuard
                             : ("IP: " + st.ClientIp + " · " + profile.ShortName);
                         SafeUi(delegate
                         {
+                            SyncSessionOnOnline(st);
                             SetStatus(_cfg.GuardEnabled ? "在线 · 守护中" : "校园网在线", ipInfo, OkGreen);
                             if (!silentWhenOnline)
                             {
@@ -4933,8 +5734,12 @@ namespace CampusNetGuard
                     {
                         SafeUi(delegate
                         {
-                            SetStatus("当前未登录校园网", "请先保存账号密码并开启守护", WarnAmber);
-                            AppendLog("检测到校园网已掉线（未配置账号密码或未开启自动登录）。");
+                            MarkSessionOffline();
+                            if (!silentWhenOnline)
+                            {
+                                SetStatus("当前未登录校园网", "请先保存账号密码并开启守护", WarnAmber);
+                                AppendLog("检测到校园网已掉线（未配置账号密码或未开启自动登录）。");
+                            }
                         });
                         return;
                     }
@@ -4982,6 +5787,7 @@ namespace CampusNetGuard
                     string reconnectScene = string.IsNullOrEmpty(triggerReason) ? "断网自动恢复" : (triggerReason + "重连");
                     SafeUi(delegate
                     {
+                        MarkSessionOffline();
                         SetStatus("检测到断网，正在重登...", st.ClientIp + " · " + profile.ShortName, WarnAmber);
                         string prefix = string.IsNullOrEmpty(triggerReason) ? "检测到校园网掉线" : (triggerReason + "后检测到校园网掉线");
                         AppendLog(prefix + "，正在以 [" + profile.ShortName + "] 标识自动重新登录...");
@@ -5038,6 +5844,7 @@ namespace CampusNetGuard
                     {
                         SafeUi(delegate
                         {
+                            MarkSessionOffline();
                             SetStatus("已注销 · 守护已暂停", "", IdleGray);
                             AppendLog("当前校园网已处于离线状态，守护已暂停。");
                         });
@@ -5049,11 +5856,13 @@ namespace CampusNetGuard
                     {
                         if (lo.Success)
                         {
+                            MarkSessionOffline();
                             SetStatus("已注销 · 守护已暂停", "", IdleGray);
                             AppendLog("校园网已注销下线（守护已暂停）。");
                         }
                         else
                         {
+                            UpdateSessionBannerText();
                             SetStatus("注销未确认 · 守护已暂停", lo.Message ?? "", WarnAmber);
                             AppendLog("注销返回: " + (lo.Message ?? "未知响应") + "（守护已暂停）。");
                         }
@@ -5140,10 +5949,26 @@ namespace CampusNetGuard
             {
                 _consecutiveCredErrors = 0;
                 _backoffUntilTick = 0;
-                _kickTracker.OnLoginSucceeded(DateTime.UtcNow);
+                DateTime nowUtc = DateTime.UtcNow;
+                _kickTracker.OnLoginSucceeded(nowUtc);
                 DateTime reconnectLocal = DateTime.Now;
                 SafeUi(delegate
                 {
+                    _isCurrentlyOnline = true;
+                    _hasStatusCheckedOnce = true;
+                    if (!ar.AlreadyOnline)
+                    {
+                        _sessionStartUtc = nowUtc;
+                        _sessionFromGateway = false;
+                        _cfg.LastLoginUtcTicks = nowUtc.Ticks;
+                        ConfigStore.Save(_cfg);
+                    }
+                    else if (_sessionStartUtc == DateTime.MinValue)
+                    {
+                        _sessionStartUtc = _appStartUtc;
+                        _sessionFromGateway = false;
+                    }
+                    UpdateSessionBannerText();
                     SetStatus(_cfg.GuardEnabled ? "在线 · 守护中" : "校园网在线", "已恢复 · " + modeLabel, OkGreen);
                     AppendLog(scene + "成功 (" + modeLabel + "): " + ar.Message);
                     string nextText = ScheduleHelper.ComputeNextReconnectText(_cfg, reconnectLocal);
@@ -5218,28 +6043,16 @@ namespace CampusNetGuard
 
             if (!_updateBanner.Visible)
             {
-                int bh = _updateBanner.Height;
-                _updateBanner.Width = ClientSize.Width;
                 _updateBanner.Visible = true;
-                Rectangle workArea = Screen.PrimaryScreen.WorkingArea;
-                int maxClientH = workArea.Height - S(64);
-                int targetH = ClientSize.Height + bh;
-                if (maxClientH >= S(520) && targetH > maxClientH) targetH = maxClientH;
-                ClientSize = new Size(ClientSize.Width, targetH);
-                _contentHost.Location = new Point(0, bh);
-                _contentHost.Size = new Size(ClientSize.Width, Math.Max(S(200), ClientSize.Height - bh));
+                RelayoutMainContent(true);
             }
         }
 
         private void HideUpdateBanner()
         {
             if (_updateBanner == null || _contentHost == null || !_updateBanner.Visible) return;
-            int bh = _updateBanner.Height;
             _updateBanner.Visible = false;
-            _contentHost.Location = new Point(0, 0);
-            int targetH = Math.Max(MinimumSize.Height - S(38), ClientSize.Height - bh);
-            ClientSize = new Size(ClientSize.Width, targetH);
-            _contentHost.Size = ClientSize;
+            RelayoutMainContent(true);
         }
 
         private void OpenPendingUpdateDialog()
