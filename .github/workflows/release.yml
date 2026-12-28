@@ -112,14 +112,15 @@ jobs:
             $body = "Release v$ver"
           }
 
-          $footer = @"
-
----
-
-### 文件校验（GitHub Actions 云端自动构建）
-- 文件：``$assetName``
-- SHA-256：``$sha256``
-"@
+          $footerLines = @(
+            "",
+            "---",
+            "",
+            "### 文件校验（GitHub Actions 云端自动构建）",
+            ('- 文件：`' + $assetName + '`'),
+            ('- SHA-256：`' + $sha256 + '`')
+          )
+          $footer = $footerLines -join "`n"
           $notesPath = Join-Path $PWD 'dist\release_notes.md'
           [System.IO.File]::WriteAllText($notesPath, ($body + "`n" + $footer), (New-Object System.Text.UTF8Encoding($false)))
           Add-Content -Path $env:GITHUB_OUTPUT -Value "notes_path=$notesPath"
@@ -137,13 +138,18 @@ jobs:
           $notesPath = '${{ steps.notes.outputs.notes_path }}'
           $assetSpec = "${assetPath}#校园网登录工具 $tag (Windows)"
 
-          gh release view $tag 2>$null | Out-Null
-          if ($LASTEXITCODE -eq 0) {
+          $prevEap = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
+          gh release view $tag 2>&1 | Out-Null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = $prevEap
+
+          if ($exists) {
             gh release edit $tag --title $tag --notes-file $notesPath
+            if ($LASTEXITCODE -ne 0) { throw "Failed to edit GitHub Release $tag" }
             gh release upload $tag $assetSpec $shaFile --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Failed to upload assets for GitHub Release $tag" }
           } else {
             gh release create $tag $assetSpec $shaFile --title $tag --notes-file $notesPath
-          }
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to publish GitHub Release $tag"
+            if ($LASTEXITCODE -ne 0) { throw "Failed to create GitHub Release $tag" }
           }
