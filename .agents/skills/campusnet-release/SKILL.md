@@ -1,0 +1,63 @@
+---
+name: campusnet-release
+description: >-
+  Automates versioning, changelog maintenance, compilation, Git tagging, and GitHub Release
+  publishing for the CampusNetGuard (校园网登录工具) Windows project at D:\CampusNetGuard.
+  Use this skill whenever the user asks to release a new version, bump the version, publish
+  to GitHub Releases, or update release notes for CampusNetGuard / 校园网登录工具.
+---
+
+# CampusNetGuard 自动发版指南
+
+本技能用于规范并自动完成 `D:\CampusNetGuard`（校园网登录工具）的版本号递增、更新日志维护、单文件编译、Git 提交打标以及 GitHub Release 发布（供客户端自动检测到新版本并展示更新公告）。
+
+## 版本命名规范（SemVer）
+
+统一采用 **`vMAJOR.MINOR.PATCH`** 语义化版本：
+
+| 级别 | 触发命令 | 适用场景 | 示例 |
+| --- | --- | --- | --- |
+| **PATCH** | `-Bump patch` | Bug 修复、UI 微调、文案修正、兼容性修补 | `v1.4.0 → v1.4.1` |
+| **MINOR** | `-Bump minor` | 新增向后兼容功能、交互体验升级 | `v1.3.0 → v1.4.0` |
+| **MAJOR** | `-Bump major` | 架构重写、大版本改版、不兼容的配置格式变更 | `v1.x.x → v2.0.0` |
+
+### 一致性要求
+- `VERSION` 文件：纯数字 `MAJOR.MINOR.PATCH`（不带 `v`，例如 `1.4.0`）。
+- Git Tag / GitHub Release Title / `CHANGELOG.md` 标题：统一带 `v`（例如 `v1.4.0`、`## [v1.4.0] - YYYY-MM-DD`）。
+- 编译产物：`校园网登录工具.exe`，由 `build.ps1` 自动注入 `FileVersion = X.Y.Z.0` 与 `ProductVersion = X.Y.Z`。
+- **更新公告同步**：客户端「检查更新」与顶部新版本横幅直接展示 GitHub Release 的 `body`，而 `release.ps1` 自动从 `CHANGELOG.md` 对应版本章节提取 `body`，从而保证 GitHub 仓库日志、Release 页面与软件内公告三处完全一致。
+
+## 自动发版步骤
+
+1. **确定目标版本号**
+   - 读取 `D:\CampusNetGuard\VERSION`，结合本次改动按上述 SemVer 规则确定新版本号（`patch` / `minor` / `major`）。
+2. **编写更新日志（必填）**
+   - 在 `D:\CampusNetGuard\CHANGELOG.md` 顶部插入新版本章节：
+     ```markdown
+     ## [vX.Y.Z] - YYYY-MM-DD
+
+     ### 新增
+     - ...
+
+     ### 修复与优化
+     - ...
+     ```
+   - 简洁写清用户关心的变更点，避免内部代码细节；该段文字会直接显示在所有用户客户端的「版本更新公告」弹窗中。
+3. **预演校验（Dry Run）**
+   - 运行：
+     ```powershell
+     powershell -ExecutionPolicy Bypass -File D:\CampusNetGuard\release.ps1 -SetVersion X.Y.Z -DryRun
+     ```
+   - 确认能正确提取 `CHANGELOG.md` 更新公告，且无敏感文件（`dormnet-*.exe`、`offline_probe_report.txt`、`*.exe`）进入 Git 追踪列表。
+4. **检查 Git 与 GitHub 登录状态**
+   - 检查 `git config user.name`、`git config user.email` 以及 `gh auth status`。
+   - 若 `gh` 未登录，提示用户先运行 `gh auth login` 完成授权后再执行远程推送（可先用 `-SkipPush` 完成本地发版与构建）。
+5. **执行正式发版**
+   - 运行：
+     ```powershell
+     powershell -ExecutionPolicy Bypass -File D:\CampusNetGuard\release.ps1 -SetVersion X.Y.Z
+     ```
+   - 脚本会自动完成：更新 `VERSION` → 编译 `校园网登录工具.exe` 并校验版本属性 → `git commit` & `git tag vX.Y.Z` → 推送 `main` 与标签 → 创建/更新 GitHub Release 并上传 `校园网登录工具.exe` 与公告正文。
+6. **发版后验证**
+   - 确认 `gh release view vX.Y.Z` 返回正确的 Release URL、更新公告与 `校园网登录工具.exe` 附件。
+   - 确认 `D:\CampusNetGuard\校园网登录工具.exe` 的 `ProductVersion` 与 `VERSION` 一致，且桌面快捷方式仍正常可用。

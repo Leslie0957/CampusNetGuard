@@ -1,0 +1,15 @@
+# 编译产物与中间生成文件（exe 建议通过 GitHub Releases 分发）
+*.exe
+*.pdb
+obj/
+
+# 第三方参考程序与本机诊断报告（含本机 IP/MAC 等隐私信息）
+dormnet-*.exe
+offline_probe_report.txt
+
+# 日志与临时文件
+*.log
+*.old
+*.tmp
+.DS_Store
+Thumbs.db
