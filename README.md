@@ -104,7 +104,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetVersion 1.3.0
 
 - 配置文件路径：`%APPDATA%\CampusNetGuard\config.json`（密码经 Windows DPAPI 绑定当前用户加密）
 - 运行日志路径：`%APPDATA%\CampusNetGuard\guard.log`（仅记录时间与认证状态，不记录密码）
-- 本程序除访问本校内网认证网关及系统连通性跳转探测地址外，**不向任何第三方服务器上传数据**。
+- 联网行为说明：仅访问本校内网认证网关（及系统连通性跳转探测地址）用于校园网登录维护，以及只读访问 GitHub Releases API 用于检查新版本，**不采集任何遥测数据，不向任何其他第三方服务器上传数据**。
 
 ---
 
@@ -112,3 +112,23 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetVersion 1.3.0
 
 - 设备类型（PC / 移动端）与 UA 切换协议参数参考自开源项目 [DormNet](https://github.com/sgpublic/dormnet)。
 - 本工具仅用于改善重庆人工智能学院师生的正常校园网登录与断线重连体验，请遵守学校网络管理规定，合理使用本人账号。
+
+---
+
+## English Overview & Code Signing Policy
+
+### About
+**CampusNetGuard** is an open-source, lightweight Windows utility (.NET Framework 4 WinForms, zero third-party runtime dependencies) designed to help students and faculty at Chongqing College of Artificial Intelligence (CQCAI) maintain stable Dr.COM campus network connectivity, with automatic disconnect recovery, PC/Mobile terminal profile switching, anti-conflict circuit-breaking, scheduled refresh, and GitHub Release update checking.
+
+### Privacy Policy
+This program does **not** collect telemetry, analytics, usage statistics, or personal information, and does **not** transmit user data to any third-party tracking servers. Its only network requests are:
+1. **Campus authentication portal** (`http://172.22.184.89:801` and captive-portal redirect probe `http://www.msftconnecttest.com/connecttest.txt`): used exclusively to check login status and authenticate/logout with the user's own campus network credentials.
+2. **GitHub Releases API** (`https://api.github.com/repos/Leslie0957/CampusNetGuard/releases/latest`): read-only check for newer public releases using `ETag` conditional requests, sending no user identifiers or credentials.
+
+User credentials are stored exclusively on the local machine (`%APPDATA%\CampusNetGuard\config.json`) and encrypted with Windows DPAPI (`DataProtectionScope.CurrentUser`).
+
+### Code Signing Policy
+- **Build & Signing Scope**: Official release binaries (`CampusNetGuard-v*.exe`) are built strictly from public source code in this repository via GitHub Actions (`.github/workflows/release.yml`) from tagged releases (`v*.*.*`) on the `main` branch, published alongside `SHA256SUMS.txt` and GitHub Build Provenance Attestations.
+- **Team Roles**:
+  - Maintainer / Committer / Approver: [@Leslie0957](https://github.com/Leslie0957) (protected with GitHub Two-Factor Authentication).
+- **Signing Provider**: Planned for / applicable to official signed releases via free open-source code signing by [SignPath.io](https://signpath.io/) with a certificate by [SignPath Foundation](https://signpath.org/).
