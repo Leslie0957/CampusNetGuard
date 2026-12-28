@@ -1,5 +1,8 @@
 # 校园网登录工具（CampusNetGuard）
 
+[![Build and Release](https://github.com/Leslie0957/CampusNetGuard/actions/workflows/release.yml/badge.svg)](https://github.com/Leslie0957/CampusNetGuard/actions/workflows/release.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+
 面向 **重庆人工智能学院（CQCAI）** Dr.COM 校园网认证环境的 Windows 轻量级校园网登录与自动守护工具。
 
 单文件免安装、零第三方依赖（基于 Windows 10/11 自带的 .NET Framework 4），无需每次手动打开浏览器输入账号密码，支持断网自动重登、PC / 移动端设备标识（UA）切换、防多设备冲突熔断保护及定时刷新重登。
@@ -41,7 +44,7 @@
 2. 连接到本校校园网（有线或校园 WiFi），双击运行。
 3. 输入自己的学号/工号与校园网密码，选择 `PC 端` 或 `移动端`，点击 **开启守护** 并确认上线方式即可。
 
-> **提示**：由于开源个人构建未购买商业代码签名证书，浏览器下载或首次双击时可能出现 Windows SmartScreen 提示，选择「更多信息 → 仍要运行」即可；如更放心，也可采用下方「方式二」在自己电脑本地从源码一键编译。
+> **提示**：Releases 附件由 **GitHub Actions 云端从公开源码自动编译生成**，附带 `SHA256SUMS.txt` 校验值与 GitHub Build Provenance 来源证明，确保二进制与源码完全一致。由于暂未购买商业代码签名证书，首次双击若出现 Windows SmartScreen 提示，选择「更多信息 → 仍要运行」即可；也可采用下方「方式二」在本地从源码一键编译。
 
 ### 方式二：从源码一键编译（无需安装 Visual Studio）
 Windows 10 / 11 系统已自带 .NET Framework 4 编译器（`csc.exe`），克隆或下载本仓库后，在项目根目录执行：
@@ -78,6 +81,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetVersion 1.3.0
 
 ```text
 .
+├── .github/workflows/
+│   └── release.yml         # GitHub Actions 云端自动编译、SHA-256、来源证明与发版
 ├── src/
 │   └── Program.cs          # 全部客户端认证、守护、冲突熔断与 WinForms UI 源码
 ├── assets/

@@ -3,7 +3,8 @@
     [string]$Bump = '',
     [string]$SetVersion = '',
     [switch]$DryRun,
-    [switch]$SkipPush
+    [switch]$SkipPush,
+    [switch]$LocalUpload
 )
 
 $ErrorActionPreference = 'Stop'
@@ -174,21 +175,27 @@ if ($LASTEXITCODE -ne 0) { throw "git push 分支失败" }
 & git push origin $tag
 if ($LASTEXITCODE -ne 0) { throw "git push 标签 $tag 失败" }
 
-# 7. 准备 ASCII 附件名（避免 GitHub 自动剥离中文字符变成 default.exe）并发布 Release
-$assetPath = Join-Path $objDir "CampusNetGuard-$tag-win.exe"
-Copy-Item -LiteralPath $exePath -Destination $assetPath -Force
-$assetSpec = "${assetPath}#校园网登录工具 $tag (Windows)"
+# 7. 默认交由 GitHub Actions 云端透明编译并发布 Release（带 SHA-256 与构建来源证明）；
+#    如需本地直接上传，可附加 -LocalUpload 参数
+if ($LocalUpload) {
+    $assetPath = Join-Path $objDir "CampusNetGuard-$tag-win.exe"
+    Copy-Item -LiteralPath $exePath -Destination $assetPath -Force
+    $assetSpec = "${assetPath}#校园网登录工具 $tag (Windows)"
 
-& $ghExe release view $tag 2>&1 | Out-Null
-if ($LASTEXITCODE -eq 0) {
-    Write-Host "GitHub Release $tag 已存在，正在更新说明并覆盖附件..." -ForegroundColor Yellow
-    & $ghExe release edit $tag --title $tag --notes-file $notesFile
-    & $ghExe release upload $tag $assetSpec --clobber
+    & $ghExe release view $tag 2>&1 | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "GitHub Release $tag 已存在，正在更新说明并覆盖附件..." -ForegroundColor Yellow
+        & $ghExe release edit $tag --title $tag --notes-file $notesFile
+        & $ghExe release upload $tag $assetSpec --clobber
+    } else {
+        Write-Host "正在创建 GitHub Release $tag 并上传 CampusNetGuard-$tag-win.exe ..." -ForegroundColor Cyan
+        & $ghExe release create $tag $assetSpec --title $tag --notes-file $notesFile
+    }
+    if ($LASTEXITCODE -ne 0) { throw "GitHub Release 发布失败" }
+
+    Write-Host "=== 本地上传发版成功: $tag ===" -ForegroundColor Green
+    & $ghExe release view $tag --json url,tagName,name,assets
 } else {
-    Write-Host "正在创建 GitHub Release $tag 并上传 CampusNetGuard-$tag-win.exe ..." -ForegroundColor Cyan
-    & $ghExe release create $tag $assetSpec --title $tag --notes-file $notesFile
+    Write-Host "=== 标签 $tag 已推送，GitHub Actions 正在云端自动编译并发布 Release（附 SHA-256 与来源证明）===" -ForegroundColor Green
+    Write-Host "可用以下命令查看云端构建进度: gh run list -R Leslie0957/CampusNetGuard --limit 5" -ForegroundColor Cyan
 }
-if ($LASTEXITCODE -ne 0) { throw "GitHub Release 发布失败" }
-
-Write-Host "=== 发版成功: $tag ===" -ForegroundColor Green
-& $ghExe release view $tag --json url,tagName,name,assets

@@ -52,12 +52,14 @@ description: >-
 4. **检查 Git 与 GitHub 登录状态**
    - 检查 `git config user.name`、`git config user.email` 以及 `gh auth status`。
    - 若 `gh` 未登录，提示用户先运行 `gh auth login` 完成授权后再执行远程推送（可先用 `-SkipPush` 完成本地发版与构建）。
-5. **执行正式发版**
+5. **执行正式发版（云端 Actions 自动构建发布）**
    - 运行：
      ```powershell
      powershell -ExecutionPolicy Bypass -File D:\CampusNetGuard\release.ps1 -SetVersion X.Y.Z
      ```
-   - 脚本会自动完成：更新 `VERSION` → 编译 `校园网登录工具.exe` 并校验版本属性 → `git commit` & `git tag vX.Y.Z` → 推送 `main` 与标签 → 创建/更新 GitHub Release 并上传 `校园网登录工具.exe` 与公告正文。
+   - 脚本会自动完成：更新 `VERSION` → 本地编译更新 `校园网登录工具.exe` 并校验版本属性 → `git commit` & `git tag vX.Y.Z` → 推送 `main` 与标签 `vX.Y.Z`。
+   - 推送标签后，GitHub Actions（`.github/workflows/release.yml`）会在 `windows-latest` 云端自动透明编译生成 `CampusNetGuard-vX.Y.Z-win.exe`、计算 `SHA256SUMS.txt`、生成 Sigstore Build Provenance 来源证明，并从 `CHANGELOG.md` 提取更新公告自动发布 GitHub Release。（若需绕过 Actions 改为本地直接上传，可附加 `-LocalUpload`。）
 6. **发版后验证**
-   - 确认 `gh release view vX.Y.Z` 返回正确的 Release URL、更新公告与 `校园网登录工具.exe` 附件。
-   - 确认 `D:\CampusNetGuard\校园网登录工具.exe` 的 `ProductVersion` 与 `VERSION` 一致，且桌面快捷方式仍正常可用。
+   - 用 `gh run list -R Leslie0957/CampusNetGuard --limit 3` 确认云端 Actions 构建与发版成功（`conclusion: success`）。
+   - 用 `gh release view vX.Y.Z -R Leslie0957/CampusNetGuard` 确认 Release URL、更新公告、`CampusNetGuard-vX.Y.Z-win.exe` 与 `SHA256SUMS.txt` 均已就位。
+   - 确认本地 `D:\CampusNetGuard\校园网登录工具.exe` 的 `ProductVersion` 与 `VERSION` 一致，且桌面快捷方式仍正常可用。
