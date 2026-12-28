@@ -58,7 +58,11 @@ using System.Reflection;
 "@
 [System.IO.File]::WriteAllText($verCs, $verCsContent, (New-Object System.Text.UTF8Encoding($false)))
 
-$src = Join-Path $root 'src\Program.cs'
+$srcDir = Join-Path $root 'src'
+$srcFiles = @(Get-ChildItem -Path $srcDir -Filter '*.cs' -Recurse | Sort-Object FullName | ForEach-Object { $_.FullName })
+if ($srcFiles.Count -eq 0) {
+    throw "未在 src 目录下找到 C# 源码文件: $srcDir"
+}
 $ico = Join-Path $root 'assets\cqcai_icon.ico'
 $png = Join-Path $root 'assets\cqcai_icon_256.png'
 $out = Join-Path $root '校园网登录工具.exe'
@@ -77,10 +81,8 @@ $argsList = @(
     '/reference:System.Drawing.dll',
     '/reference:System.Windows.Forms.dll',
     '/reference:System.Security.dll',
-    '/reference:System.Web.Extensions.dll',
-    $src,
-    $verCs
-)
+    '/reference:System.Web.Extensions.dll'
+) + $srcFiles + @($verCs)
 
 Write-Host "正在编译 校园网登录工具.exe (v$ver) ..." -ForegroundColor Cyan
 & $csc @argsList

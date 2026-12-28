@@ -68,6 +68,12 @@ jobs:
           Add-Content -Path $env:GITHUB_OUTPUT -Value "sha256=$hash"
           Add-Content -Path $env:GITHUB_OUTPUT -Value "sha_file=$shaFile"
 
+      - name: Run offline regression tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\tests\run.ps1
+
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v2
         with:
@@ -123,7 +129,10 @@ jobs:
           $footer = $footerLines -join "`n"
           $notesPath = Join-Path $PWD 'dist\release_notes.md'
           [System.IO.File]::WriteAllText($notesPath, ($body + "`n" + $footer), (New-Object System.Text.UTF8Encoding($false)))
+          $rawNotesPath = Join-Path $PWD 'dist\release_notes_raw.md'
+          [System.IO.File]::WriteAllText($rawNotesPath, $body, (New-Object System.Text.UTF8Encoding($false)))
           Add-Content -Path $env:GITHUB_OUTPUT -Value "notes_path=$notesPath"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "raw_notes_path=$rawNotesPath"
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -153,3 +162,56 @@ jobs:
             gh release create $tag $assetSpec $shaFile --title $tag --notes-file $notesPath
             if ($LASTEXITCODE -ne 0) { throw "Failed to create GitHub Release $tag" }
           }
+
+      - name: Publish proxy-free update manifest (release-meta branch)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = '${{ steps.build.outputs.version }}'
+          $tag = '${{ steps.build.outputs.tag }}'
+          $assetName = '${{ steps.build.outputs.asset_name }}'
+          $sha256 = '${{ steps.build.outputs.sha256 }}'
+          $repo = '${{ github.repository }}'
+          $rawNotes = [System.IO.File]::ReadAllText('${{ steps.notes.outputs.raw_notes_path }}', [System.Text.Encoding]::UTF8)
+
+          $manifest = [ordered]@{
+            version      = $ver
+            tag          = $tag
+            name         = $tag
+            asset_name   = $assetName
+            sha256       = $sha256
+            release_url  = "https://github.com/$repo/releases/tag/$tag"
+            download_url = "https://github.com/$repo/releases/download/$tag/$assetName"
+            checksum_url = "https://github.com/$repo/releases/download/$tag/SHA256SUMS.txt"
+            notes        = $rawNotes
+            published_at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+          }
+
+          $metaDir = Join-Path $env:RUNNER_TEMP 'release-meta-repo'
+          if (Test-Path -LiteralPath $metaDir) { Remove-Item -LiteralPath $metaDir -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $metaDir | Out-Null
+
+          $json = $manifest | ConvertTo-Json -Depth 4
+          [System.IO.File]::WriteAllText((Join-Path $metaDir 'latest.json'), $json, (New-Object System.Text.UTF8Encoding($false)))
+
+          Push-Location $metaDir
+          try {
+            git init -b release-meta
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add latest.json
+            git commit -m "chore(release-meta): update latest.json for $tag"
+            git remote add origin "https://x-access-token:$env:GH_TOKEN@github.com/$repo.git"
+            git push origin HEAD:refs/heads/release-meta --force
+            if ($LASTEXITCODE -ne 0) { throw "Failed to push release-meta branch" }
+          } finally {
+            Pop-Location
+          }
+
+          # Best-effort purge jsDelivr edge cache for instant propagation
+          try {
+            Invoke-WebRequest -Uri "https://purge.jsdelivr.net/gh/$repo@release-meta/latest.json" -TimeoutSec 5 | Out-Null
+          } catch {}
