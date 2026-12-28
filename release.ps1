@@ -149,37 +149,46 @@ if ($SkipPush) {
     exit 0
 }
 
-# 5. 检查 GitHub CLI 登录态
-& gh auth status 2>&1 | Out-Null
+# 5. 查找并检查 GitHub CLI 登录态（优先使用 Antigravity 插件包装器）
+$pluginGh = Join-Path $env:USERPROFILE '.gemini\config\plugins\github\skills\github\scripts\gh.cmd'
+$ghExe = if (Test-Path -LiteralPath $pluginGh) { $pluginGh } else { 'gh' }
+
+& $ghExe auth status 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) {
-    throw "gh CLI 尚未登录 GitHub，请先执行 `gh auth login` 后重试发布。"
+    throw "gh CLI 尚未登录 GitHub，请先完成授权后重试发布。"
 }
 
 # 6. 若未绑定 origin，自动创建公开仓库并推送
 $remoteUrl = (& git remote get-url origin 2>$null)
 if (-not $remoteUrl) {
     Write-Host "未检测到 origin 远程，正在自动创建 GitHub 公开仓库 CampusNetGuard ..." -ForegroundColor Cyan
-    & gh repo create CampusNetGuard --public --description "重庆人工智能学院（CQCAI）校园网自动登录与守护工具（支持 PC/移动端 UA 切换、防冲突熔断与自动检查更新）" --source=. --remote=origin --push
+    & $ghExe repo create CampusNetGuard --public --description "重庆人工智能学院（CQCAI）校园网自动登录与守护工具（支持 PC/移动端 UA 切换、防冲突熔断、全屏防打扰重连提示与自动检查更新）"
     if ($LASTEXITCODE -ne 0) { throw "创建 GitHub 仓库失败" }
-} else {
-    & git push origin HEAD
-    if ($LASTEXITCODE -ne 0) { throw "git push 分支失败" }
+    $owner = (& $ghExe api user --jq .login).Trim()
+    & git remote add origin "https://github.com/$owner/CampusNetGuard.git"
 }
+
+& git push -u origin HEAD
+if ($LASTEXITCODE -ne 0) { throw "git push 分支失败" }
 
 & git push origin $tag
 if ($LASTEXITCODE -ne 0) { throw "git push 标签 $tag 失败" }
 
-# 7. 创建或更新 GitHub Release 并上传单文件 exe
-& gh release view $tag 2>&1 | Out-Null
+# 7. 准备 ASCII 附件名（避免 GitHub 自动剥离中文字符变成 default.exe）并发布 Release
+$assetPath = Join-Path $objDir "CampusNetGuard-$tag-win.exe"
+Copy-Item -LiteralPath $exePath -Destination $assetPath -Force
+$assetSpec = "${assetPath}#校园网登录工具 $tag (Windows)"
+
+& $ghExe release view $tag 2>&1 | Out-Null
 if ($LASTEXITCODE -eq 0) {
     Write-Host "GitHub Release $tag 已存在，正在更新说明并覆盖附件..." -ForegroundColor Yellow
-    & gh release edit $tag --title $tag --notes-file $notesFile
-    & gh release upload $tag $exePath --clobber
+    & $ghExe release edit $tag --title $tag --notes-file $notesFile
+    & $ghExe release upload $tag $assetSpec --clobber
 } else {
-    Write-Host "正在创建 GitHub Release $tag 并上传 校园网登录工具.exe ..." -ForegroundColor Cyan
-    & gh release create $tag $exePath --title $tag --notes-file $notesFile
+    Write-Host "正在创建 GitHub Release $tag 并上传 CampusNetGuard-$tag-win.exe ..." -ForegroundColor Cyan
+    & $ghExe release create $tag $assetSpec --title $tag --notes-file $notesFile
 }
 if ($LASTEXITCODE -ne 0) { throw "GitHub Release 发布失败" }
 
 Write-Host "=== 发版成功: $tag ===" -ForegroundColor Green
-& gh release view $tag --json url,tagName,name
+& $ghExe release view $tag --json url,tagName,name,assets
