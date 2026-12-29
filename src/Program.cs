@@ -27,10 +27,12 @@ namespace CampusNetGuard
 
         public static readonly string[] ManifestFallbackUrls = new string[]
         {
-            "https://fastly.jsdelivr.net/gh/" + GitHubRepo + "@release-meta/latest.json",
-            "https://jsd.onmicrosoft.cn/gh/" + GitHubRepo + "@release-meta/latest.json",
+            "https://gh-proxy.com/https://raw.githubusercontent.com/" + GitHubRepo + "/release-meta/latest.json",
+            "https://hk.gh-proxy.com/https://raw.githubusercontent.com/" + GitHubRepo + "/release-meta/latest.json",
+            "https://gh-proxy.org/https://raw.githubusercontent.com/" + GitHubRepo + "/release-meta/latest.json",
             "https://gcore.jsdelivr.net/gh/" + GitHubRepo + "@release-meta/latest.json",
-            "https://gh-proxy.com/https://raw.githubusercontent.com/" + GitHubRepo + "/release-meta/latest.json"
+            "https://fastly.jsdelivr.net/gh/" + GitHubRepo + "@release-meta/latest.json",
+            "https://jsd.onmicrosoft.cn/gh/" + GitHubRepo + "@release-meta/latest.json"
         };
 
         public static readonly string[] DownloadMirrorPrefixes = new string[]

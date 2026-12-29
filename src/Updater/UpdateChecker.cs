@@ -55,6 +55,24 @@ namespace CampusNetGuard
             return Regex.IsMatch(s.Trim(), "^[0-9a-fA-F]{64}$");
         }
 
+        public static string ParseAssetDigestSha256(string digest)
+        {
+            if (string.IsNullOrEmpty(digest)) return "";
+            string s = digest.Trim();
+            if (s.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+            {
+                s = s.Substring(7).Trim();
+            }
+            return IsValidSha256Hex(s) ? s.ToLowerInvariant() : "";
+        }
+
+        internal static bool IsCachedCdnUrl(string url)
+        {
+            if (string.IsNullOrEmpty(url)) return false;
+            return url.IndexOf("jsdelivr.net", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   url.IndexOf("jsd.onmicrosoft.cn", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         public static UpdateCheckResult CheckLatest(string cachedETag)
         {
             UpdateCheckResult direct = CheckLatestFromUrl(AppMeta.ReleasesApiUrl, AppMeta.CurrentVersion, cachedETag);
@@ -175,6 +193,7 @@ namespace CampusNetGuard
 
                     string downloadUrl = "";
                     string assetName = "";
+                    string assetSha256 = "";
                     string checksumUrl = "";
                     if (dict.ContainsKey("assets") && dict["assets"] is IEnumerable)
                     {
@@ -189,6 +208,7 @@ namespace CampusNetGuard
                             {
                                 downloadUrl = aurl;
                                 assetName = aname;
+                                assetSha256 = ParseAssetDigestSha256(GetDictStr(a, "digest"));
                             }
                             else if (string.IsNullOrEmpty(checksumUrl) && string.Equals(aname, "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
                             {
@@ -208,6 +228,7 @@ namespace CampusNetGuard
                     res.HasDirectExeAsset = !string.IsNullOrEmpty(downloadUrl);
                     res.AssetName = assetName;
                     res.ChecksumUrl = checksumUrl;
+                    res.ExpectedSha256 = assetSha256;
                     res.DownloadUrl = res.HasDirectExeAsset ? downloadUrl : res.ReleasePageUrl;
                     res.HasUpdate = (curV != null && latV != null && latV > curV);
                     return res;
@@ -233,13 +254,42 @@ namespace CampusNetGuard
             last.ErrorMessage = "加速通道暂不可用。";
 
             if (manifestUrls == null) return last;
+            UpdateCheckResult cachedFallback = null;
             for (int i = 0; i < manifestUrls.Length; i++)
             {
                 UpdateCheckResult r = CheckLatestFromManifestUrl(manifestUrls[i], last.CurrentVersion, false);
-                if (r.Success) return r;
-                last = r;
+                if (r.Success)
+                {
+                    if (r.HasUpdate || !IsCachedCdnUrl(manifestUrls[i]))
+                    {
+                        return r;
+                    }
+                    if (cachedFallback == null)
+                    {
+                        cachedFallback = r;
+                    }
+                }
+                else
+                {
+                    last = r;
+                }
             }
-            return last;
+            return cachedFallback != null ? cachedFallback : last;
+        }
+
+        public static string FindExpectedSha256FromManifestUrls(string[] manifestUrls, string assetName, bool allowAnyOriginForTest)
+        {
+            if (manifestUrls == null) return "";
+            for (int i = 0; i < manifestUrls.Length; i++)
+            {
+                UpdateCheckResult r = CheckLatestFromManifestUrl(manifestUrls[i], AppMeta.CurrentVersion, allowAnyOriginForTest);
+                if (r.Success && IsValidSha256Hex(r.ExpectedSha256) &&
+                    (string.IsNullOrEmpty(assetName) || string.Equals(r.AssetName, assetName, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return r.ExpectedSha256.Trim().ToLowerInvariant();
+                }
+            }
+            return "";
         }
 
         public static UpdateCheckResult CheckLatestFromManifestUrl(string manifestUrl, string currentVersionStr, bool allowAnyOriginForTest)

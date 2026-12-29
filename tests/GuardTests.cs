@@ -78,6 +78,16 @@ namespace CampusNetGuard
             Check(CampusNetwork.OnlineLogMessage(PortalState.Unreachable, false) == "检测结果：校园网在线。", "explicit check log");
             Check(CampusNetwork.OnlineLogMessage(PortalState.Online, false) == "检测结果：校园网在线。", "explicit online log");
 
+            string sampleHash = "adbfbc37d7356fd5b981b78d5110302fa350e4adc9229ff187c44d299642f416";
+            Check(UpdateChecker.ParseAssetDigestSha256("sha256:" + sampleHash.ToUpperInvariant()) == sampleHash, "parse github digest");
+            Check(UpdateChecker.ParseAssetDigestSha256("SHA256: " + sampleHash) == sampleHash, "parse digest with space");
+            Check(UpdateChecker.ParseAssetDigestSha256(sampleHash) == sampleHash, "parse bare sha256");
+            Check(UpdateChecker.ParseAssetDigestSha256("sha256:invalid") == "", "reject bad digest");
+            Check(UpdateChecker.ParseAssetDigestSha256("") == "", "reject empty digest");
+            Check(UpdateChecker.IsCachedCdnUrl("https://fastly.jsdelivr.net/gh/a/b@release-meta/latest.json"), "cdn detect jsdelivr");
+            Check(UpdateChecker.IsCachedCdnUrl("https://jsd.onmicrosoft.cn/gh/a/b@release-meta/latest.json"), "cdn detect onmicrosoft");
+            Check(!UpdateChecker.IsCachedCdnUrl("https://gh-proxy.com/https://raw.githubusercontent.com/a/b/release-meta/latest.json"), "raw proxy realtime");
+
             var retry = new RetryPolicy();
             DateTime now = DateTime.UtcNow;
             foreach (int delay in new int[] { 5, 15, 30, 60, 300, 300 })

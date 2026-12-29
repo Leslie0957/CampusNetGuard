@@ -323,15 +323,10 @@ namespace CampusNetGuard
                         expectedHash = TryFetchExpectedSha256(checksumUrl, assetName);
                     }
 
-                    // 若直连 SHA256SUMS.txt 失败（例如无代理环境），再尝试从独立 CDN 清单读取官方云端构建的 sha256
+                    // 若直连 SHA256SUMS.txt 失败（例如无代理环境），依次遍历备用清单找到匹配当前文件名的官方 sha256（跳过尚未刷新的旧缓存节点）
                     if (string.IsNullOrEmpty(expectedHash) && !allowLocalhostForTest)
                     {
-                        UpdateCheckResult manifestInfo = UpdateChecker.CheckLatestFromManifestUrls(AppMeta.ManifestFallbackUrls, AppMeta.CurrentVersion);
-                        if (manifestInfo.Success && UpdateChecker.IsValidSha256Hex(manifestInfo.ExpectedSha256) &&
-                            (string.IsNullOrEmpty(assetName) || string.Equals(manifestInfo.AssetName, assetName, StringComparison.OrdinalIgnoreCase)))
-                        {
-                            expectedHash = manifestInfo.ExpectedSha256.Trim().ToLowerInvariant();
-                        }
+                        expectedHash = UpdateChecker.FindExpectedSha256FromManifestUrls(AppMeta.ManifestFallbackUrls, assetName, false);
                     }
 
                     if (string.IsNullOrEmpty(expectedHash))
