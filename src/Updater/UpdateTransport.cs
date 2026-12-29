@@ -79,10 +79,17 @@ namespace CampusNetGuard
 
         internal static bool AllowedRedirect(Uri target)
         {
-            return target.IsAbsoluteUri && target.Scheme == Uri.UriSchemeHttps && target.IsDefaultPort &&
-                target.UserInfo == "" && target.Fragment == "" &&
-                (target.Host == "release-assets.githubusercontent.com" || target.Host == "objects.githubusercontent.com") &&
-                target.AbsolutePath.StartsWith("/github-production-release-asset-", StringComparison.Ordinal);
+            if (!target.IsAbsoluteUri || target.Scheme != Uri.UriSchemeHttps || !target.IsDefaultPort ||
+                target.UserInfo != "" || target.Fragment != "" ||
+                (target.Host != "release-assets.githubusercontent.com" && target.Host != "objects.githubusercontent.com"))
+                return false;
+
+            // GitHub serves both plain and bucket-suffixed release asset paths.
+            string[] parts = target.Segments;
+            Guid asset;
+            return parts.Length == 4 &&
+                (parts[1] == "github-production-release-asset/" || parts[1] == "github-production-release-asset-2e65be/") &&
+                parts[2] == AppMeta.GitHubRepoId + "/" && Guid.TryParseExact(parts[3], "D", out asset);
         }
 
         private static int? Number(string value)

@@ -102,7 +102,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 # 运行离线回归测试（覆盖状态分类、退避重试、登录前置、任务取消、每日统计、冲突计数、更新与发布校验）
 powershell -ExecutionPolicy Bypass -File .\tests\run.ps1
 
-# 可选的跨版本升级测试，需要 Python 3 和本地 v2.0.0 至 v2.0.2 标签，仅使用回环服务和 obj 下的测试副本
+# 可选的跨版本升级测试，需要 Python 3 和本地 v2.0.0、v2.0.1、v2.0.2、v2.1.0 标签，仅使用回环服务和 obj 下的测试副本
 powershell -ExecutionPolicy Bypass -File .\tests\run.ps1 -Upgrade
 ```
 

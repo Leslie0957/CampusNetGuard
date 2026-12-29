@@ -91,8 +91,12 @@ namespace CampusNetGuard
                 AppMeta.DownloadMirrorPrefixes[0] + BaseUrl(New) + "SHA256SUMS.txt",
                 exe.Replace(Asset(New), Asset("2.0.1")), exe + "?sig=x", exe.Replace("github.com/", "github.com@evil/") })
                 Check(!UpdateTransport.AllowedStart(bad), "initial request rejected");
-            string cdn = "https://release-assets.githubusercontent.com/github-production-release-asset-2e65be/123/test";
-            Check(UpdateTransport.AllowedRedirect(new Uri(cdn + "?sig=secret")), "asset redirect");
+            string cdn = "https://release-assets.githubusercontent.com/github-production-release-asset/1514762442/12345678-1234-1234-1234-123456789abc";
+            Check(UpdateTransport.AllowedRedirect(new Uri(cdn + "?sig=secret")), "current GitHub asset redirect");
+            Check(UpdateTransport.AllowedRedirect(new Uri(cdn.Replace("asset/", "asset-2e65be/"))), "bucket asset redirect");
+            Check(!UpdateTransport.AllowedRedirect(new Uri(cdn.Replace("1514762442", "123"))), "other repository");
+            Check(!UpdateTransport.AllowedRedirect(new Uri(cdn + "/other")), "unexpected asset path");
+            Check(!UpdateTransport.AllowedRedirect(new Uri(cdn.Replace("123456789abc", "bad"))), "invalid asset GUID");
             foreach (string url in new[] { cdn.Replace("https", "http"), cdn.Replace(".com/", ".com.evil/"),
                 cdn.Replace(".com/", ".com:8443/"), cdn.Replace("//", "//user@"), cdn.Replace("github-production", "bad") })
                 Check(!UpdateTransport.AllowedRedirect(new Uri(url)), "redirect rejected");

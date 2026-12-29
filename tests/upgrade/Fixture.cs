@@ -80,7 +80,8 @@ namespace CampusNetGuard
 #else
                 var checker = new UpdateChecker();
                 var info = checker.Check(true, CancellationToken.None);
-                if (!info.HasUpdate || info.LatestVersion != "2.1.1") throw new Exception(info.Message + info.Trace.Report());
+                if (!info.HasUpdate || info.LatestVersion != Environment.GetEnvironmentVariable("FIXTURE_TARGET"))
+                    throw new Exception(info.Message + info.Trace.Report());
                 if (args[0] == "cache")
                 {
                     info = checker.Check(false, CancellationToken.None);

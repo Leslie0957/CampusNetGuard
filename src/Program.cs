@@ -14,6 +14,7 @@ namespace CampusNetGuard
     internal static class AppMeta
     {
         public const string GitHubRepo = "Leslie0957/CampusNetGuard";
+        public const string GitHubRepoId = "1514762442";
 
         public const string RawManifest = "https://raw.githubusercontent.com/" + GitHubRepo + "/release-meta/latest.json";
 
