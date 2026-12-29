@@ -63,7 +63,7 @@ namespace CampusNetGuard
                 ConfigStore.Save(c);
                 File.WriteAllText(At("autostart"), Application.ExecutablePath);
                 File.WriteAllText(Path.Combine(ConfigStore.DataDir, "statistics.json"),
-                    new JavaScriptSerializer().Serialize(new DailyStatistics { Successes = 4 }));
+                    new JavaScriptSerializer().Serialize(new DailyStatistics { Day = DateTime.Today.ToString("yyyy-MM-dd"), Successes = 4 }));
                 if (args[0] == "manual") return 0;
 #if LEGACY
                 var info = UpdateChecker.CheckLatest(null);

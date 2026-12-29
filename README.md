@@ -16,9 +16,9 @@
 
 <br />
 
-<img src="docs/images/main-overview.png" alt="校园网登录工具主界面与今日运行统计" width="380" />
+<img src="docs/images/main-overview.png" alt="校园网登录工具主界面" width="380" />
 
-<sub>主界面一览：顶部实时在线时长横幅、账号与设备类型切换、可折叠守护设置、今日运行统计与运行日志（演示截图中的学号与内网 IP 已脱敏）</sub>
+<sub>主界面使用演示账号和模拟数据。下方「界面展示」可查看月报示例。</sub>
 
 </div>
 
@@ -49,19 +49,26 @@
 - **彻底注销下线**：主界面学号右侧与系统托盘均提供注销入口，严格按本校网关规则先解绑 MAC 再执行登出并复查离线状态，避免注销后立即被无感知认证重连。
 
 ### 守护设置、定时刷新与在线统计
-- **可折叠守护设置**：五项常用开关统一为圆角滑动开关，首次配置默认展开、开启守护后自动收起；支持自定义检测周期（`30 秒` / `60 秒` / `2 分钟` / `5 分钟`）、开机静默自启动（移动程序位置后自动修复自启路径）、重连成功弹窗与顶部在线时长横幅。
+- **可折叠守护设置**：五项常用开关统一为圆角滑动开关，首次配置默认展开、开启守护后自动收起；支持自定义检测周期（`30 秒` / `60 秒` / `2 分钟` / `5 分钟`）、开机静默自启动（移动程序位置后自动修复自启路径）、重连成功弹窗。可通过「显示本次登录信息」开关控制运行统计中的实时信息。
 - **闹钟式定时刷新重登**：支持在开关关闭状态下预设每周刷新星期与时刻（`HH:mm`），开启前二次确认计划并提示会短暂断网。
 - **全屏防打扰提醒**：非全屏状态下重连成功可弹窗提示本次重连与下次检测时间；全屏游戏、视频或演示模式下不弹窗打断，改为任务栏与托盘图标闪烁提醒。
-- **今日运行统计**：按本机自然日统计累计在线时长、自动重连次数、重连成功次数、异常掉线次数与最近重连时间，休眠与离线期间暂停计时，手动注销和主动刷新不计入异常掉线。
+- **运行统计**　收起时可查看累计在线时长、成功重连次数、本次在线时长和下次检测或重试时间。将鼠标移到本次在线时长上可查看计时起点。展开后可查看累计、今日、周报和月报，包含在线时长、自动重连、重连成功、异常掉线和最近重连时间。累计页另显示近 7 天的在线趋势。
+- **查看历史**　周报按本机时间从周一到周日统计，月报按自然月统计。点击「上周」或「上月」翻阅历史，点击日期返回本期。每根柱子代表一天，越高表示当天累计在线越久。把鼠标移到图表上可查看当天的在线、重连和掉线情况。没有记录的日期不补算。
+- **后台计时**　开启守护后，最小化到托盘也能累计在线时长。退出、休眠、离线、网络状态未知，以及暂停守护且隐藏窗口时停止累计。手动注销和主动刷新不计入异常掉线。升级时保留旧版统计文件中的一天，无法恢复此前已被旧版清除的记录。
 - **托盘快捷控制**：悬停托盘图标查看状态与在线时长；右键菜单支持打开主界面、立即检测（只读）、暂停 / 开启守护、注销下线与退出程序。
 
 ### 一键只读网络诊断与软件更新
+- **运行日志**　默认显示最近四行，长消息自动换行。可以向上滚动查看早先的记录，拉高窗口可同时查看更多行。
 - **五步网络诊断**：运行日志区内置「网络诊断」入口，只读检查本机网络、IPv4 地址、校园网网关、认证状态接口与当前设备登录状态，关闭窗口自动取消检测，并可一键复制不含账号、密码、IP、MAC 或日志原文的脱敏排查报告。
 - **软件更新**　启动约 5 秒后及每 4 小时静默检查。发现新版时显示横幅，用户确认后下载。客户端核对 GitHub 发布记录和官方清单，直连及镜像下载均强制校验 SHA-256。新版启动并确认前保留备份。
 
 ---
 
 ## 界面展示
+
+<img src="docs/images/statistics-month.png" alt="月报示例，包含在线时长、重连、掉线与每日在线趋势" width="464" />
+
+运行统计的月报示例使用模拟数据。
 
 | 守护设置展开 | 一键网络诊断（只读） |
 | :---: | :---: |
@@ -150,7 +157,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetVersion 2.0.0
 
 - **本地文件**：
   - `%APPDATA%\CampusNetGuard\config.json`：账号与守护配置，密码经 **Windows DPAPI（CurrentUser）** 加密存储，不保存明文。
-  - `%APPDATA%\CampusNetGuard\statistics.json`：当日汇总统计数据，不含账号、密码、IP 或 MAC。
+  - `%APPDATA%\CampusNetGuard\statistics.json` 保存当前统计日的数据，沿用旧版格式。
+  - 同目录下的 `statistics-history.json` 按日期长期保留每日汇总，`.bak` 保存上一次归档。统计文件不含账号、密码、IP 或 MAC，不上传。
   - `%APPDATA%\CampusNetGuard\guard.log`：运行状态日志，仅记录时间与认证结果，不记录密码。
 - **网络访问**：
   - 仅在校园网检测与认证时访问学校认证网关及 Windows 连通性探测地址。
@@ -169,10 +177,10 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetVersion 2.0.0
 ## English Overview
 
 ### About
-**CampusNetGuard** is an open-source, single-file Windows utility (.NET Framework 4.5+ WinForms, zero third-party runtime dependencies) built for students and faculty at **Chongqing College of Artificial Intelligence (CQCAI)** to maintain reliable Dr.COM campus network access. It features four-state campus network detection, stepped exponential backoff, cancellable background operations, PC/Mobile terminal profile switching, anti-conflict circuit breaking, scheduled refresh, daily runtime statistics, read-only anonymized diagnostics, and dual-channel self-updating with mandatory SHA-256 verification.
+**CampusNetGuard** is an open-source, single-file Windows utility (.NET Framework 4.5+ WinForms, zero third-party runtime dependencies) built for students and faculty at **Chongqing College of Artificial Intelligence (CQCAI)** to maintain reliable Dr.COM campus network access. It features four-state campus network detection, stepped exponential backoff, cancellable background operations, PC/Mobile terminal profile switching, anti-conflict circuit breaking, scheduled refresh, cumulative statistics with daily, weekly and monthly reports, read-only anonymized diagnostics, and dual-channel self-updating with mandatory SHA-256 verification.
 
 ### Privacy Policy
-All configuration, daily statistics, and runtime logs stay strictly on the local device. Saved passwords are encrypted per user with Windows DPAPI (`CurrentUser`). The application collects no telemetry and never uploads diagnostics, credentials, or statistics. Network requests are limited to the campus Dr.COM gateway, the Windows connectivity probe, and GitHub Releases (with optional proxy-free fallback mirrors verified via SHA-256). Because the campus Dr.COM portal itself uses HTTP GET with Base64-encoded credentials, use the client only on trusted campus networks and never share raw login URLs.
+All configuration, statistics, and runtime logs stay strictly on the local device. Saved passwords are encrypted per user with Windows DPAPI (`CurrentUser`). The application collects no telemetry and never uploads diagnostics, credentials, or statistics. Network requests are limited to the campus Dr.COM gateway, the Windows connectivity probe, and GitHub Releases (with optional proxy-free fallback mirrors verified via SHA-256). Because the campus Dr.COM portal itself uses HTTP GET with Base64-encoded credentials, use the client only on trusted campus networks and never share raw login URLs.
 
 ### Build Verification & Code Signing Policy
 - **Transparent Cloud Builds**: Official release binaries (`CampusNetGuard-v*.exe`) are compiled directly from public source code on tagged `main` commits via GitHub Actions (`.github/workflows/release.yml`), published together with `SHA256SUMS.txt` and GitHub Build Provenance Attestations.

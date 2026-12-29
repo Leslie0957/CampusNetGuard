@@ -86,6 +86,7 @@ namespace CampusNetGuard
             Check(UpdateChecker.ParseAssetDigestSha256("sha256:invalid") == "", "reject bad digest");
             Check(UpdateChecker.ParseAssetDigestSha256("") == "", "reject empty digest");
             UpdateTests.Run(Check);
+            StatisticsTests.Run(Check);
 
             var retry = new RetryPolicy();
             DateTime now = DateTime.UtcNow;

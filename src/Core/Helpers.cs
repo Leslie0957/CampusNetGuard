@@ -207,7 +207,7 @@ namespace CampusNetGuard
             return "未配置自动重连";
         }
 
-        public static string ComputeBannerNextReconnectText(AppConfig cfg, DateTime nowLocal, DateTime lastDropCheckUtc)
+        public static string ComputeSessionNextText(AppConfig cfg, DateTime nowLocal, DateTime lastDropCheckUtc)
         {
             if (cfg == null || !cfg.GuardEnabled)
             {
@@ -230,9 +230,7 @@ namespace CampusNetGuard
                     else if (offset == 1) dayLabel = "明天";
                     else dayLabel = string.Format("{0:MM-dd}（{1}）", cand, GetChineseDayName(cand.DayOfWeek));
 
-                    string suffix = cfg.AutoRecoverOnDrop ? "定时刷新 / 断网自动重登" : "定时刷新";
-                    string sep = (offset <= 1) ? " " : "";
-                    return string.Format("{0}{1}{2:HH:mm}（{3}）", dayLabel, sep, cand, suffix);
+                    return string.Format("定时刷新 {0} {1:HH:mm}", dayLabel, cand);
                 }
             }
 
@@ -242,9 +240,9 @@ namespace CampusNetGuard
                 {
                     DateTime nextCheck = lastDropCheckUtc.ToLocalTime().AddSeconds(cfg.CheckIntervalSeconds);
                     if (nextCheck < nowLocal) nextCheck = nowLocal.AddSeconds(cfg.CheckIntervalSeconds);
-                    return string.Format("断网自动重登（下次检测 {0:HH:mm:ss} · 每 {1}）", nextCheck, FormatInterval(cfg.CheckIntervalSeconds));
+                    return string.Format("下次检测 {0:HH:mm:ss} · 每 {1}", nextCheck, FormatInterval(cfg.CheckIntervalSeconds));
                 }
-                return string.Format("断网自动重登（每 {0} 检测）", FormatInterval(cfg.CheckIntervalSeconds));
+                return string.Format("每 {0} 检测一次", FormatInterval(cfg.CheckIntervalSeconds));
             }
 
             return "未配置自动重连";
@@ -253,22 +251,8 @@ namespace CampusNetGuard
         public static string FormatDuration(TimeSpan elapsed)
         {
             if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
-            int totalDays = (int)elapsed.TotalDays;
-            if (totalDays >= 1)
-            {
-                return string.Format("{0} 天 {1} 小时 {2:D2} 分 {3:D2} 秒", totalDays, elapsed.Hours, elapsed.Minutes, elapsed.Seconds);
-            }
-            int totalHours = (int)elapsed.TotalHours;
-            if (totalHours >= 1)
-            {
-                return string.Format("{0} 小时 {1:D2} 分 {2:D2} 秒", totalHours, elapsed.Minutes, elapsed.Seconds);
-            }
-            int totalMins = (int)elapsed.TotalMinutes;
-            if (totalMins >= 1)
-            {
-                return string.Format("{0} 分 {1:D2} 秒", totalMins, elapsed.Seconds);
-            }
-            return string.Format("{0} 秒", elapsed.Seconds);
+            string days = elapsed.Days > 0 ? elapsed.Days + " 天 " : "";
+            return days + string.Format("{0:D2}:{1:D2}:{2:D2}", elapsed.Hours, elapsed.Minutes, elapsed.Seconds);
         }
     }
 }

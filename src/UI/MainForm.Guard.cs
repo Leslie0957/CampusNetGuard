@@ -37,7 +37,7 @@ namespace CampusNetGuard
             UpdateGuardButtonVisual();
             SetStatus(_isCurrentlyOnline ? "校园网在线" : "守护已暂停",
                 _isCurrentlyOnline ? _lastOnlineSubInfo : StateLabel(), _isCurrentlyOnline ? OkGreen : IdleGray);
-            UpdateSessionBannerText();
+            UpdateSessionInfo();
             AppendLog("已暂停守护。");
         }
 
@@ -293,7 +293,7 @@ namespace CampusNetGuard
                     if (!manualCheck || !AutoRecover) _lastDropCheckUtc = DateTime.UtcNow;
                     _stats.Save(!manualCheck && (refresh || logout || recover));
                     UpdateLogoutButtonState();
-                    UpdateSessionBannerText();
+                    UpdateSessionInfo();
                     RefreshDashboard();
                     if (scene == "立即检测" && !Visible && !token.IsCancellationRequested)
                         ShowTrayTip("检测结果", StateLabel(), ToolTipIcon.Info);

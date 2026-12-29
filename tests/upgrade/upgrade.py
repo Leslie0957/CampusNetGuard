@@ -1,4 +1,4 @@
-"""Optional Windows integration suite. Requires local v2.0.x and v2.1.0 tags and Python 3."""
+"""Optional Windows integration suite. Requires local v2.0.x and v2.1.x tags and Python 3."""
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -16,6 +16,8 @@ HERE = Path(__file__).resolve().parent
 CSC = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 REPO = "https://github.com/Leslie0957/CampusNetGuard/releases"
 LEGACY = ["2.0.0", "2.0.1", "2.0.2"]
+PREVIOUS = LEGACY + ["2.1.0", "2.1.1"]
+CANDIDATE = "2.2.0"
 ASSET_ROOT = "https://release-assets.githubusercontent.com/github-production-release-asset/1514762442/"
 EXE_URL = ASSET_ROOT + "00000000-0000-4000-8000-000000000001?sig=fixture"
 SUM_URL = ASSET_ROOT + "00000000-0000-4000-8000-000000000002?sig=fixture"
@@ -25,7 +27,7 @@ def build(version):
     folder = work / version
     folder.mkdir()
     legacy = version in LEGACY
-    tagged = legacy or version == "2.1.0"
+    tagged = version in PREVIOUS
     if tagged:
         paths = subprocess.check_output(["git", "ls-tree", "-r", "--name-only", "v" + version, "src"],
                                         cwd=ROOT, text=True).splitlines()
@@ -138,7 +140,7 @@ class Local(BaseHTTPRequestHandler):
 
 
 def run(version, case):
-    target = "2.1.2" if version == "2.1.1" else "2.1.1"
+    target = CANDIDATE if version in PREVIOUS else "2.2.1"
     folder = work / (version + " " + case)
     folder.mkdir()
     exe = folder / "工具.exe"
@@ -195,7 +197,7 @@ if __name__ == "__main__":
     (ROOT / "obj").mkdir(exist_ok=True)
     work = Path(tempfile.mkdtemp(dir=ROOT / "obj", prefix="upgrade-"))
     print("Isolated fixtures:", work, flush=True)
-    builds = {v: build(v) for v in LEGACY + ["2.1.0", "2.1.1", "2.1.2"]}
+    builds = {v: build(v) for v in PREVIOUS + [CANDIDATE, "2.2.1"]}
     with ThreadingHTTPServer(("127.0.0.1", 0), Local) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         for old in LEGACY:
@@ -209,4 +211,6 @@ if __name__ == "__main__":
         for mode in ("github-exe", "github-sums", "normal", "crash", "changed", "locked", "invalid",
                      "cache", "limited", "interrupted", "redirect", "hang"):
             run("2.1.1", mode)
+        for mode in ("github-exe", "github-sums", "crash"):
+            run(CANDIDATE, mode)
         server.shutdown()
