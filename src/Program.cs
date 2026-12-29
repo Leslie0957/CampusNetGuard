@@ -15,6 +15,13 @@ namespace CampusNetGuard
     {
         public const string GitHubRepo = "Leslie0957/CampusNetGuard";
 
+        public const string RawManifest = "https://raw.githubusercontent.com/" + GitHubRepo + "/release-meta/latest.json";
+
+        public static string TagApi(Version version)
+        {
+            return "https://api.github.com/repos/" + GitHubRepo + "/releases/tags/v" + version;
+        }
+
         public static string ReleasesApiUrl
         {
             get { return "https://api.github.com/repos/" + GitHubRepo + "/releases/latest"; }
@@ -105,7 +112,9 @@ namespace CampusNetGuard
                 try { ServicePointManager.SecurityProtocol |= (SecurityProtocolType)12288; } catch { }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new MainForm(startMinimized, ShowEventName));
+                var main = new MainForm(startMinimized, ShowEventName);
+                main.BeginInvoke(new Action(delegate { SelfUpdate.ConfirmStartup(args); }));
+                Application.Run(main);
             }
         }
     }

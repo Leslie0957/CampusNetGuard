@@ -1,0 +1,107 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Threading;
+using System.Windows.Forms;
+using System.Web.Script.Serialization;
+
+namespace CampusNetGuard
+{
+    // Compiled only by upgrade.py, with isolated config storage and loopback requests.
+    internal static class UpgradeFixture
+    {
+        static readonly string dir = AppDomain.CurrentDomain.BaseDirectory;
+        static string At(string name) { return Path.Combine(dir, name); }
+
+        public static string Local(string url)
+        {
+            return "http://127.0.0.1:" + Environment.GetEnvironmentVariable("FIXTURE_PORT") + "/" + Uri.EscapeDataString(url);
+        }
+
+        [STAThread]
+        static int Main(string[] args)
+        {
+            try
+            {
+                WebRequest.DefaultWebProxy = null;
+                if (args.Length == 0 || args[0] == "--update-started")
+                {
+                    if (File.Exists(At("crash")) && args.Length == 2) return 5;
+                    if (File.Exists(At("hang")) && args.Length == 2) Thread.Sleep(60000);
+                    var config = ConfigStore.Load();
+                    if (!config.GuardEnabled || config.Username != "fixture" || config.CheckIntervalSeconds != 90 ||
+                        ConfigStore.DecryptPassword(config.PasswordEncrypted) != "test-pass" ||
+                        DailyStatistics.Load().Successes != 4 || File.ReadAllText(At("autostart")) != Application.ExecutablePath)
+                        throw new Exception("settings mismatch");
+#if !LEGACY
+                    if (args.Length == 2)
+                    {
+                        if (!File.Exists(Application.ExecutablePath + "." + args[1] + ".bak")) throw new Exception("backup missing");
+                        using (var control = new Control())
+                        {
+                            control.CreateControl();
+                            control.BeginInvoke(new Action(delegate
+                            {
+                                SelfUpdate.ConfirmStartup(args);
+                                Application.ExitThread();
+                            }));
+                            Application.Run();
+                        }
+                        Thread.Sleep(1800);
+                    }
+#endif
+                    File.AppendAllText(At("booted"), AppMeta.CurrentVersion + "\n");
+                    return 0;
+                }
+
+                var c = AppConfig.CreateDefault();
+                c.GuardEnabled = true;
+                c.Username = "fixture";
+                c.CheckIntervalSeconds = 90;
+                c.PasswordEncrypted = ConfigStore.EncryptPassword("test-pass");
+                ConfigStore.Save(c);
+                File.WriteAllText(At("autostart"), Application.ExecutablePath);
+                File.WriteAllText(Path.Combine(ConfigStore.DataDir, "statistics.json"),
+                    new JavaScriptSerializer().Serialize(new DailyStatistics { Successes = 4 }));
+                if (args[0] == "manual") return 0;
+#if LEGACY
+                var info = UpdateChecker.CheckLatest(null);
+                if (args[0] == "stale")
+                    return !info.HasUpdate && info.LatestVersion == "2.0.0" ? 0 : 1;
+                if (!info.HasUpdate) throw new Exception("legacy discovery");
+                var dl = UpdateDownloader.DownloadAndVerify(info, At("download.exe"), null, null);
+                if (args[0] == "missing")
+                    return !dl.Success && dl.ErrorMessage.Contains("校验文件下载失败") ? 0 : 2;
+                string error;
+                if (!dl.Success || dl.VerifiedSha256 == null) throw new Exception(dl.ErrorMessage);
+                if (!UpdateDownloader.LaunchSelfReplaceScript(dl.FilePath, Application.ExecutablePath,
+                    Process.GetCurrentProcess().Id, out error)) throw new Exception(error);
+#else
+                var checker = new UpdateChecker();
+                var info = checker.Check(true, CancellationToken.None);
+                if (!info.HasUpdate || info.LatestVersion != "2.1.1") throw new Exception(info.Message + info.Trace.Report());
+                if (args[0] == "cache")
+                {
+                    info = checker.Check(false, CancellationToken.None);
+                    if (!info.HasUpdate || !info.Trace.Report().Contains("HTTP=304")) throw new Exception("conditional GET");
+                }
+                var dl = UpdateDownloader.DownloadAndVerify(checker, info, Application.ExecutablePath,
+                    (n,m) => {}, CancellationToken.None, UpdateTransport.Get);
+                if (!dl.Success) throw new Exception(dl.ErrorMessage + info.Trace.Report());
+                var id = Guid.NewGuid().ToString("N");
+                if (!SelfUpdate.LaunchSelfReplaceScript(dl, id, CancellationToken.None))
+                    throw new Exception("worker failed to initialize");
+                if (args[0] == "changed") File.AppendAllText(dl.FilePath, "changed");
+                if (!SelfUpdate.Commit(id)) throw new Exception("commit");
+#endif
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                File.WriteAllText(At("error"), ex.ToString());
+                return 3;
+            }
+        }
+    }
+}

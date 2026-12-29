@@ -31,8 +31,7 @@ jobs:
           }
 
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
-            $tagVer = $env:GITHUB_REF_NAME.TrimStart('v', 'V')
-            if ($tagVer -ne $ver) {
+            if ($env:GITHUB_REF_NAME -cne "v$ver") {
               throw "Tag ($env:GITHUB_REF_NAME) does not match VERSION ($ver)"
             }
           }
@@ -115,7 +114,7 @@ jobs:
           }
           $body = ($buf -join "`n").Trim()
           if ([string]::IsNullOrWhiteSpace($body)) {
-            $body = "Release v$ver"
+            throw "Missing changelog for v$ver"
           }
 
           $footerLines = @(
@@ -147,23 +146,11 @@ jobs:
           $notesPath = '${{ steps.notes.outputs.notes_path }}'
           $assetSpec = "${assetPath}#校园网登录工具 $tag (Windows)"
 
-          $prevEap = $ErrorActionPreference
-          $ErrorActionPreference = 'Continue'
-          gh release view $tag 2>&1 | Out-Null
-          $exists = ($LASTEXITCODE -eq 0)
-          $ErrorActionPreference = $prevEap
+          # Never overwrite a published binary with a different build of the same tag.
+          gh release create $tag $assetSpec $shaFile --verify-tag --title $tag --notes-file $notesPath
+          if ($LASTEXITCODE -ne 0) { throw "Failed to create GitHub Release $tag" }
 
-          if ($exists) {
-            gh release edit $tag --title $tag --notes-file $notesPath
-            if ($LASTEXITCODE -ne 0) { throw "Failed to edit GitHub Release $tag" }
-            gh release upload $tag $assetSpec $shaFile --clobber
-            if ($LASTEXITCODE -ne 0) { throw "Failed to upload assets for GitHub Release $tag" }
-          } else {
-            gh release create $tag $assetSpec $shaFile --title $tag --notes-file $notesPath
-            if ($LASTEXITCODE -ne 0) { throw "Failed to create GitHub Release $tag" }
-          }
-
-      - name: Publish proxy-free update manifest (release-meta branch)
+      - name: Verify published assets and advance manifest (release-meta branch)
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -190,28 +177,43 @@ jobs:
             published_at = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
           }
 
-          $metaDir = Join-Path $env:RUNNER_TEMP 'release-meta-repo'
-          if (Test-Path -LiteralPath $metaDir) { Remove-Item -LiteralPath $metaDir -Recurse -Force }
-          New-Item -ItemType Directory -Force -Path $metaDir | Out-Null
-
-          $json = $manifest | ConvertTo-Json -Depth 4
-          [System.IO.File]::WriteAllText((Join-Path $metaDir 'latest.json'), $json, (New-Object System.Text.UTF8Encoding($false)))
-
-          Push-Location $metaDir
-          try {
-            git init -b release-meta
-            git config user.name 'github-actions[bot]'
-            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git add latest.json
-            git commit -m "chore(release-meta): update latest.json for $tag"
-            git remote add origin "https://x-access-token:$env:GH_TOKEN@github.com/$repo.git"
-            git push origin HEAD:refs/heads/release-meta --force
-            if ($LASTEXITCODE -ne 0) { throw "Failed to push release-meta branch" }
-          } finally {
-            Pop-Location
+          . .\.github\ReleaseChecks.ps1
+          $notes = [IO.File]::ReadAllText('${{ steps.notes.outputs.notes_path }}')
+          $verify = Join-Path $env:RUNNER_TEMP "verify-$tag"
+          New-Item -ItemType Directory -Force -Path $verify | Out-Null
+          for ($attempt = 1; $attempt -le 4; $attempt++) {
+            try {
+              $release = gh api "repos/$repo/releases/tags/$tag" | ConvertFrom-Json
+              if ($LASTEXITCODE -ne 0) { throw 'Cannot read release' }
+              gh release download $tag --pattern $assetName --pattern SHA256SUMS.txt --dir $verify --clobber
+              if ($LASTEXITCODE -ne 0) { throw 'Assets unavailable' }
+              Assert-ReleaseFiles $release $manifest $verify $notes
+              break
+            } catch {
+              if ($attempt -eq 4) { throw }
+              Start-Sleep -Seconds (3 * $attempt)
+            }
           }
 
-          # Best-effort purge jsDelivr edge cache for instant propagation
+          # The existing release-meta branch is updated only if latest.json still has the SHA we read.
+          $endpoint = "repos/$repo/contents/latest.json"
+          $json = $manifest | ConvertTo-Json -Depth 4
+          $content = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))
+          for ($attempt = 1; $attempt -le 4; $attempt++) {
+            $file = gh api "$($endpoint)?ref=release-meta" | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or !$file.sha) { throw 'Cannot verify current manifest' }
+            $previous = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($file.content)) | ConvertFrom-Json
+            if (!(Test-ManifestAdvance $previous $ver $sha256)) {
+              Write-Host "Manifest already at $($previous.tag), skipping $tag"
+              return
+            }
+            gh api --silent -X PUT $endpoint -f branch=release-meta -f "message=Update latest.json for $tag" -f "sha=$($file.sha)" -f "content=$content"
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($attempt -eq 4) { throw 'Manifest update failed' }
+            Start-Sleep -Seconds 2
+          }
+
+          # Cache purge is best-effort only.
           try {
             Invoke-WebRequest -Uri "https://purge.jsdelivr.net/gh/$repo@release-meta/latest.json" -TimeoutSec 5 | Out-Null
           } catch {}

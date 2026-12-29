@@ -73,6 +73,8 @@ $argsList = @(
     '/optimize+',
     '/platform:anycpu',
     '/utf8output',
+    '/codepage:65001',
+    "/resource:$srcDir\Updater\Replace.ps1,Replace.ps1",
     "/win32icon:$ico",
     "/resource:$png,cqcai_logo.png",
     "/out:$out",

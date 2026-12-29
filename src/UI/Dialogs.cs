@@ -6,6 +6,7 @@ using System.Drawing.Drawing2D;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace CampusNetGuard
@@ -331,12 +332,17 @@ namespace CampusNetGuard
         private static readonly Color BorderColor = Color.FromArgb(214, 220, 229);
 
         private readonly float _dpiScale;
-        private readonly UpdateCheckResult _info;
+        private UpdateCheckResult _info;
+        private readonly UpdateChecker _checker;
+        private readonly Action<UpdateCheckResult> _onRefresh;
+        private readonly Label _title, _subtitle;
+        private readonly RoundedButton _copy;
+        public bool NeedsRetry { get; private set; }
         private readonly Action _onBeginSelfRestart;
         private readonly TextBox _txtNotes;
         private readonly Label _lblToggleDetail;
-        private readonly string _briefNotes;
-        private readonly string _detailNotes;
+        private string _briefNotes;
+        private string _detailNotes;
         private readonly Panel _progressPanel;
         private readonly Label _lblProgress;
         private readonly Panel _progressTrack;
@@ -349,7 +355,8 @@ namespace CampusNetGuard
         private bool _progressVisible = false;
         private int _progressPercent = 0;
         private volatile bool _isUpdating = false;
-        private volatile bool _cancelRequested = false;
+        private CancellationTokenSource _stop;
+        private bool _closeRequested;
         private bool _restarting = false;
 
         private int S(int px)
@@ -357,17 +364,13 @@ namespace CampusNetGuard
             return (int)Math.Round(px * _dpiScale);
         }
 
-        public UpdateAvailableDialog(float dpiScale, Icon appIcon, UpdateCheckResult info)
-            : this(dpiScale, appIcon, info, null)
-        {
-        }
-
-        public UpdateAvailableDialog(float dpiScale, Icon appIcon, UpdateCheckResult info, Action onBeginSelfRestart)
+        public UpdateAvailableDialog(float dpiScale, Icon appIcon, UpdateCheckResult info, UpdateChecker checker,
+            Action<UpdateCheckResult> onRefresh, Action onBeginSelfRestart)
         {
             _dpiScale = dpiScale > 0 ? dpiScale : 1.0f;
-            _info = info;
+            _checker = checker;
+            _onRefresh = onRefresh;
             _onBeginSelfRestart = onBeginSelfRestart;
-            ParseReleaseNotes(info != null ? info.ReleaseNotes : "", out _briefNotes, out _detailNotes);
 
             AutoScaleMode = AutoScaleMode.None;
             Text = "软件更新";
@@ -388,24 +391,19 @@ namespace CampusNetGuard
             topBar.BackColor = BrandRed;
             Controls.Add(topBar);
 
-            Label lblTitle = new Label();
-            lblTitle.Text = string.Format("发现新版本 v{0}", info.LatestVersion);
-            lblTitle.Font = new Font("Microsoft YaHei UI", 11F, FontStyle.Bold);
-            lblTitle.ForeColor = Color.FromArgb(24, 28, 34);
-            lblTitle.Location = new Point(S(20), S(18));
-            lblTitle.Size = new Size(S(400), S(24));
-            Controls.Add(lblTitle);
+            _title = new Label();
+            _title.Font = new Font("Microsoft YaHei UI", 11F, FontStyle.Bold);
+            _title.ForeColor = Color.FromArgb(24, 28, 34);
+            _title.Location = new Point(S(20), S(18));
+            _title.Size = new Size(S(400), S(24));
+            Controls.Add(_title);
 
-            Label lblSub = new Label();
-            lblSub.Text = string.Format("当前 v{0}  →  最新 v{1}", info.CurrentVersion, info.LatestVersion);
-            lblSub.Font = new Font("Microsoft YaHei UI", 8.8F, FontStyle.Regular);
-            lblSub.ForeColor = Color.FromArgb(107, 114, 128);
-            lblSub.Location = new Point(S(20), S(44));
-            lblSub.Size = new Size(S(290), S(20));
-            Controls.Add(lblSub);
-
-            bool hasDetailToggle = !string.IsNullOrEmpty(_detailNotes) &&
-                !string.Equals(_briefNotes, _detailNotes, StringComparison.Ordinal);
+            _subtitle = new Label();
+            _subtitle.Font = new Font("Microsoft YaHei UI", 8.8F, FontStyle.Regular);
+            _subtitle.ForeColor = Color.FromArgb(107, 114, 128);
+            _subtitle.Location = new Point(S(20), S(44));
+            _subtitle.Size = new Size(S(290), S(20));
+            Controls.Add(_subtitle);
 
             _lblToggleDetail = new Label();
             _lblToggleDetail.Text = "详细说明 ▸";
@@ -415,7 +413,6 @@ namespace CampusNetGuard
             _lblToggleDetail.Size = new Size(S(92), S(20));
             _lblToggleDetail.TextAlign = ContentAlignment.MiddleRight;
             _lblToggleDetail.Cursor = Cursors.Hand;
-            _lblToggleDetail.Visible = hasDetailToggle;
             _lblToggleDetail.MouseEnter += delegate { _lblToggleDetail.ForeColor = BrandRed; };
             _lblToggleDetail.MouseLeave += delegate { _lblToggleDetail.ForeColor = Color.FromArgb(120, 128, 140); };
             _lblToggleDetail.Click += delegate
@@ -445,7 +442,6 @@ namespace CampusNetGuard
             _txtNotes.Location = new Point(S(12), S(10));
             _txtNotes.Size = new Size(S(376), S(96));
             noteBox.Controls.Add(_txtNotes);
-            ApplyNotesText(_briefNotes, false);
 
             _progressPanel = new Panel();
             _progressPanel.Location = new Point(S(20), S(194));
@@ -512,13 +508,32 @@ namespace CampusNetGuard
             {
                 if (_isUpdating)
                 {
-                    _cancelRequested = true;
+                    _stop.Cancel();
                     SetProgressState(_progressPercent, "正在取消更新...", Color.FromArgb(107, 114, 128));
                     return;
                 }
                 Close();
             };
             Controls.Add(_btnLater);
+
+            _copy = new RoundedButton();
+            _copy.Text = "复制诊断";
+            _copy.Location = new Point(S(118), S(210));
+            _copy.Size = new Size(S(86), S(32));
+            _copy.CornerRadius = S(7);
+            _copy.FillColor = Color.White;
+            _copy.HoverColor = _btnLater.HoverColor;
+            _copy.PressColor = _btnLater.PressColor;
+            _copy.BorderColor = BorderColor;
+            _copy.BorderWidth = 1f;
+            _copy.ForeColor = _btnLater.ForeColor;
+            _copy.Visible = false;
+            _copy.Click += delegate
+            {
+                try { Clipboard.SetText(_info.Trace.Report()); _copy.Text = "已复制"; }
+                catch { _copy.Text = "复制失败"; }
+            };
+            Controls.Add(_copy);
 
             _btnPage = new RoundedButton();
             _btnPage.Text = "查看发布页";
@@ -533,14 +548,12 @@ namespace CampusNetGuard
             _btnPage.ForeColor = Color.FromArgb(46, 52, 60);
             _btnPage.Click += delegate
             {
-                OpenSafeUrl(info.ReleasePageUrl);
+                OpenSafeUrl(_info.HasUpdate ? _info.Release.Page : AppMeta.ReleasesPageUrl);
                 if (!_isUpdating) Close();
             };
             Controls.Add(_btnPage);
 
-            bool canSelfUpdate = info.HasDirectExeAsset && _onBeginSelfRestart != null;
             _btnAction = new RoundedButton();
-            _btnAction.Text = canSelfUpdate ? "一键更新" : "前往下载";
             _btnAction.Location = new Point(S(322), S(210));
             _btnAction.Size = new Size(S(98), S(32));
             _btnAction.CornerRadius = S(7);
@@ -549,19 +562,9 @@ namespace CampusNetGuard
             _btnAction.PressColor = BrandRedHover;
             _btnAction.ForeColor = Color.White;
             _btnAction.Font = new Font("Microsoft YaHei UI", 9.2F, FontStyle.Bold);
-            _btnAction.Click += delegate
-            {
-                if (canSelfUpdate)
-                {
-                    StartInAppUpdate();
-                }
-                else
-                {
-                    OpenSafeUrl(info.DownloadUrl);
-                    Close();
-                }
-            };
+            _btnAction.Click += delegate { StartInAppUpdate(); };
             Controls.Add(_btnAction);
+            DisplayResult(info);
 
             Shown += delegate
             {
@@ -590,6 +593,7 @@ namespace CampusNetGuard
             _divider.Top += shift;
             _btnLater.Top += shift;
             _btnPage.Top += shift;
+            _copy.Top += shift;
             _btnAction.Top += shift;
             ClientSize = new Size(ClientSize.Width, ClientSize.Height + shift);
         }
@@ -603,92 +607,134 @@ namespace CampusNetGuard
             _progressTrack.Invalidate();
         }
 
-        private void StartInAppUpdate()
+        private void DisplayResult(UpdateCheckResult result)
         {
-            if (_isUpdating) return;
+            _info = result;
+            _showingDetail = false;
+            _title.Text = result.HasUpdate ? "发现新版本 v" + result.LatestVersion : "检查更新";
+            _subtitle.Text = "当前 v" + AppMeta.CurrentVersion +
+                (result.HasUpdate ? "  →  目标 v" + result.LatestVersion : "");
+            if (result.HasUpdate)
+                ParseReleaseNotes(result.Release.Notes, out _briefNotes, out _detailNotes);
+            else _briefNotes = _detailNotes = result.Message;
+            _lblToggleDetail.Text = "详细说明 ▸";
+            _lblToggleDetail.Visible = _briefNotes != _detailNotes;
+            ApplyNotesText(_briefNotes, false);
+            NeedsRetry = !result.HasUpdate;
+            _copy.Visible = NeedsRetry;
+            _copy.Text = "复制诊断";
+            _btnAction.Text = NeedsRetry ? "重试更新" : "一键更新";
+        }
 
-            string currentExe = Application.ExecutablePath;
-            string writeErr;
-            if (!UpdateDownloader.CanWriteToDirectory(currentExe, out writeErr))
-            {
-                SetProgressState(0, writeErr, BrandRed);
-                return;
-            }
+        private void Fail(string message)
+        {
+            NeedsRetry = true;
+            _copy.Visible = true;
+            _copy.Text = "复制诊断";
+            _btnAction.Text = "重试更新";
+            SetProgressState(0, message, BrandRed);
+        }
 
+        public bool CancelBeforeExit()
+        {
+            if (!_isUpdating || _restarting) return false;
+            _closeRequested = true;
+            _stop.Cancel();
+            return true;
+        }
+
+        private async void StartInAppUpdate()
+        {
+            if (_isUpdating || _restarting || _closeRequested) return;
             _isUpdating = true;
-            _cancelRequested = false;
-            _btnAction.Enabled = false;
+            _stop = new CancellationTokenSource();
+            var token = _stop.Token;
+            _btnAction.Enabled = _btnPage.Enabled = _copy.Visible = false;
             _btnAction.Text = "更新中...";
-            _btnPage.Enabled = false;
             _btnLater.Text = "取消更新";
-            SetProgressState(3, "正在准备下载新版本...", Color.FromArgb(75, 85, 99));
-
-            string tempPath = Path.Combine(
-                Path.GetTempPath(),
-                "CampusNetGuard_v" + (_info.LatestVersion ?? "new") + "_" + Guid.NewGuid().ToString("N") + ".exe");
-
-            ThreadPool.QueueUserWorkItem(delegate
+            var gray = Color.FromArgb(75, 85, 99);
+            string path = null;
+            try
             {
-                UpdateDownloadResult dl = UpdateDownloader.DownloadAndVerify(
-                    _info,
-                    tempPath,
-                    delegate(int pct, string msg)
-                    {
-                        if (IsDisposed || !IsHandleCreated) return;
-                        try
-                        {
-                            BeginInvoke(new Action(delegate
-                            {
-                                if (!IsDisposed) SetProgressState(pct, msg, Color.FromArgb(75, 85, 99));
-                            }));
-                        }
-                        catch { }
-                    },
-                    delegate { return _cancelRequested; });
-
-                if (IsDisposed || !IsHandleCreated) return;
-                try
+                if (NeedsRetry)
                 {
-                    BeginInvoke(new Action(delegate
+                    SetProgressState(0, "正在重新检查版本…", gray);
+                    var previous = _info;
+                    var fresh = await Task.Run(() => _checker.Check(true, token));
+                    token.ThrowIfCancellationRequested();
+                    if (IsDisposed) return;
+                    _onRefresh(fresh);
+                    DisplayResult(fresh);
+                    if (!fresh.HasUpdate)
                     {
-                        if (IsDisposed) return;
-
-                        if (!dl.Success)
-                        {
-                            _isUpdating = false;
-                            _btnAction.Enabled = true;
-                            _btnAction.Text = dl.Cancelled ? "一键更新" : "重试更新";
-                            _btnPage.Enabled = true;
-                            _btnLater.Text = "稍后再说";
-                            SetProgressState(0, dl.ErrorMessage ?? "下载失败。", dl.Cancelled ? Color.FromArgb(107, 114, 128) : BrandRed);
-                            return;
-                        }
-
-                        string scriptErr;
-                        int pid = Process.GetCurrentProcess().Id;
-                        if (!UpdateDownloader.LaunchSelfReplaceScript(dl.FilePath, currentExe, pid, out scriptErr))
-                        {
-                            try { if (File.Exists(dl.FilePath)) File.Delete(dl.FilePath); } catch { }
-                            _isUpdating = false;
-                            _btnAction.Enabled = true;
-                            _btnAction.Text = "重试更新";
-                            _btnPage.Enabled = true;
-                            _btnLater.Text = "稍后再说";
-                            SetProgressState(0, scriptErr, BrandRed);
-                            return;
-                        }
-
-                        _restarting = true;
-                        _isUpdating = false;
-                        Close();
-                        if (_onBeginSelfRestart != null)
-                        {
-                            _onBeginSelfRestart();
-                        }
-                    }));
+                        Fail(fresh.Message);
+                        return;
+                    }
+                    if (!previous.HasUpdate || previous.LatestVersion != fresh.LatestVersion)
+                    {
+                        SetProgressState(0, "已刷新版本和更新说明，请确认后再更新。", gray);
+                        return;
+                    }
                 }
-                catch { }
-            });
+
+                SetProgressState(1, "正在准备下载…", gray);
+                string current = Application.ExecutablePath;
+                IProgress<Tuple<int, string>> progress = new Progress<Tuple<int, string>>(p =>
+                {
+                    if (!IsDisposed && !token.IsCancellationRequested && _isUpdating && _stop.Token == token)
+                        SetProgressState(p.Item1, p.Item2, gray);
+                });
+                var download = await Task.Run(() => UpdateDownloader.DownloadAndVerify(_checker, _info,
+                    current, (n, msg) => progress.Report(Tuple.Create(n, msg)), token, _checker.Request));
+                if (download.Success) path = download.FilePath;
+                token.ThrowIfCancellationRequested();
+                if (IsDisposed) return;
+                if (!download.Success)
+                {
+                    Fail(download.ErrorMessage);
+                    return;
+                }
+
+                SetProgressState(98, "校验通过，正在准备重启…", gray);
+                string id = Guid.NewGuid().ToString("N");
+                bool ready = await Task.Run(() => SelfUpdate.LaunchSelfReplaceScript(download, id, token));
+                token.ThrowIfCancellationRequested();
+                if (IsDisposed) return;
+                if (!ready || !SelfUpdate.Commit(id))
+                {
+                    _info.Trace.Add("替换准备", _info.Release.Version, "失败");
+                    Fail("无法启动替换程序，已保留原版本。");
+                    return;
+                }
+
+                _restarting = true;
+                Close();
+                _onBeginSelfRestart();
+            }
+            catch (OperationCanceledException)
+            {
+                if (!IsDisposed) Fail("已取消更新。");
+            }
+            catch (Exception)
+            {
+                if (!IsDisposed) Fail("更新失败，请重试或查看发布页。");
+            }
+            finally
+            {
+                _isUpdating = false;
+                _stop.Dispose();
+                if (!_restarting)
+                {
+                    bool cleaned = UpdateDownloader.Delete(path);
+                    if (!IsDisposed)
+                    {
+                        if (!cleaned) Fail("临时文件未能清理，请检查文件占用。");
+                        _btnAction.Enabled = _btnPage.Enabled = true;
+                        _btnLater.Text = "稍后再说";
+                        if (_closeRequested) Close();
+                    }
+                }
+            }
         }
 
         public static void ParseReleaseNotes(string raw, out string brief, out string detail)
@@ -831,13 +877,8 @@ namespace CampusNetGuard
 
         private static void OpenSafeUrl(string url)
         {
-            if (string.IsNullOrEmpty(url)) return;
-            if (!url.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase) &&
-                !url.StartsWith("https://objects.githubusercontent.com/", StringComparison.OrdinalIgnoreCase) &&
-                !url.StartsWith("https://release-assets.githubusercontent.com/", StringComparison.OrdinalIgnoreCase))
-            {
+            if (url != AppMeta.ReleasesPageUrl && !url.StartsWith(AppMeta.ReleasesPageUrl + "/tag/v", StringComparison.Ordinal))
                 return;
-            }
             try
             {
                 Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
@@ -847,10 +888,7 @@ namespace CampusNetGuard
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (_isUpdating && !_restarting)
-            {
-                _cancelRequested = true;
-            }
+            if (CancelBeforeExit()) e.Cancel = e.CloseReason == CloseReason.UserClosing;
             base.OnFormClosing(e);
         }
 
@@ -860,7 +898,7 @@ namespace CampusNetGuard
             {
                 if (_isUpdating)
                 {
-                    _cancelRequested = true;
+                    _stop.Cancel();
                     SetProgressState(_progressPercent, "正在取消更新...", Color.FromArgb(107, 114, 128));
                 }
                 else

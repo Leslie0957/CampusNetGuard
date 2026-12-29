@@ -52,6 +52,7 @@ namespace CampusNetGuard
             Check(cancelled, "cancelled diagnostics");
         }
 
+        [STAThread]
         public static void Main()
         {
             Diagnostics();
@@ -84,9 +85,7 @@ namespace CampusNetGuard
             Check(UpdateChecker.ParseAssetDigestSha256(sampleHash) == sampleHash, "parse bare sha256");
             Check(UpdateChecker.ParseAssetDigestSha256("sha256:invalid") == "", "reject bad digest");
             Check(UpdateChecker.ParseAssetDigestSha256("") == "", "reject empty digest");
-            Check(UpdateChecker.IsCachedCdnUrl("https://fastly.jsdelivr.net/gh/a/b@release-meta/latest.json"), "cdn detect jsdelivr");
-            Check(UpdateChecker.IsCachedCdnUrl("https://jsd.onmicrosoft.cn/gh/a/b@release-meta/latest.json"), "cdn detect onmicrosoft");
-            Check(!UpdateChecker.IsCachedCdnUrl("https://gh-proxy.com/https://raw.githubusercontent.com/a/b/release-meta/latest.json"), "raw proxy realtime");
+            UpdateTests.Run(Check);
 
             var retry = new RetryPolicy();
             DateTime now = DateTime.UtcNow;

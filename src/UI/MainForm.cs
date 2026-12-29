@@ -6,6 +6,7 @@ using System.IO;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -46,7 +47,10 @@ namespace CampusNetGuard
         private string _lastOnlineSubInfo = "";
         private bool _guardSettingsExpanded = true;
         private string _lastScheduleMinuteKey = "";
-        private string _cachedUpdateETag = "";
+        private readonly UpdateChecker _updates = new UpdateChecker();
+        private CancellationTokenSource _updateStop;
+        private UpdateAvailableDialog _updateDialog;
+        private bool _manualQueued, _backgroundCheck, _refreshBeforeDownload, _exitAfterUpdateCancel;
         private string _notifiedUpdateVersion = "";
         private UpdateCheckResult _pendingUpdate;
         private readonly RapidKickTracker _kickTracker = new RapidKickTracker();
@@ -991,6 +995,11 @@ namespace CampusNetGuard
                 _stats.Sample(DateTime.Now);
                 _stats.Save(true);
             }
+            if (_exiting)
+            {
+                if (_updateStop != null) _updateStop.Cancel();
+                if (_updateDialog != null) _updateDialog.Close();
+            }
             base.OnFormClosing(e);
         }
 
@@ -1031,6 +1040,11 @@ namespace CampusNetGuard
 
         private void ExitApplication()
         {
+            if (_updateDialog != null && _updateDialog.CancelBeforeExit())
+            {
+                _exitAfterUpdateCancel = true;
+                return;
+            }
             _exiting = true;
             CancelWork();
             _stats.Sample(DateTime.Now);
@@ -1867,7 +1881,7 @@ namespace CampusNetGuard
 
         private void OnTimerTick(object sender, EventArgs e)
         {
-            if (!_isCheckingUpdate && DateTime.UtcNow >= _nextAutoUpdateCheckUtc)
+            if (!_isCheckingUpdate && _updateDialog == null && DateTime.UtcNow >= _nextAutoUpdateCheckUtc)
             {
                 _nextAutoUpdateCheckUtc = DateTime.UtcNow.AddHours(4);
                 TriggerUpdateCheckAsync(true);
@@ -1991,150 +2005,99 @@ namespace CampusNetGuard
 
         private void OpenPendingUpdateDialog()
         {
-            if (_pendingUpdate == null || !_pendingUpdate.HasUpdate)
+            if (_pendingUpdate == null || _refreshBeforeDownload || _isCheckingUpdate)
+                TriggerUpdateCheckAsync(false);
+            else ShowUpdateDialog(_pendingUpdate);
+        }
+
+        private void ShowUpdateDialog(UpdateCheckResult result)
+        {
+            if (_exiting || _updateDialog != null) return;
+            using (var dlg = new UpdateAvailableDialog(_dpiScale, Icon, result, _updates, delegate(UpdateCheckResult fresh)
             {
+                _refreshBeforeDownload = !fresh.HasUpdate;
+                if (fresh.HasUpdate) ShowUpdateBanner(fresh);
+            }, ExitApplication))
+            {
+                _updateDialog = dlg;
+                try
+                {
+                    if (Visible) dlg.ShowDialog(this);
+                    else dlg.ShowDialog();
+                }
+                finally
+                {
+                    _updateDialog = null;
+                    _refreshBeforeDownload = dlg.NeedsRetry;
+                }
+            }
+            if (_exitAfterUpdateCancel && !_exiting) ExitApplication();
+        }
+
+        private async void TriggerUpdateCheckAsync(bool silent)
+        {
+            if (_exiting || _updateDialog != null) return;
+            if (_isCheckingUpdate)
+            {
+                if (!silent && _backgroundCheck && !_manualQueued)
+                {
+                    _manualQueued = true;
+                    _updateStop.Cancel();
+                }
+                return;
+            }
+            _isCheckingUpdate = true;
+            _backgroundCheck = silent;
+            if (!silent)
+            {
+                _btnCheckUpdate.Enabled = false;
+                _btnCheckUpdate.Text = "检查中...";
+                AppendLog("正在检查更新...");
+            }
+
+            UpdateCheckResult result;
+            using (_updateStop = new CancellationTokenSource())
+            {
+                var token = _updateStop.Token;
+                result = await Task.Run(() => _updates.Check(!silent, token));
+            }
+            _updateStop = null;
+            _isCheckingUpdate = false;
+            if (_exiting || IsDisposed) return;
+            if (_manualQueued)
+            {
+                _manualQueued = false;
                 TriggerUpdateCheckAsync(false);
                 return;
             }
-            using (UpdateAvailableDialog dlg = new UpdateAvailableDialog(_dpiScale, Icon, _pendingUpdate, ExitApplication))
-            {
-                if (Visible) dlg.ShowDialog(this);
-                else dlg.ShowDialog();
-            }
-        }
 
-        private void TriggerUpdateCheckAsync(bool silent)
-        {
-            if (_isCheckingUpdate) return;
-            _isCheckingUpdate = true;
-
-            if (!silent)
+            _btnCheckUpdate.Enabled = true;
+            _btnCheckUpdate.Text = _pendingUpdate == null ? "检查更新" : "有新版本";
+            _refreshBeforeDownload = !result.HasUpdate;
+            if (result.HasUpdate)
             {
-                if (_btnCheckUpdate != null)
+                ShowUpdateBanner(result);
+                if (_notifiedUpdateVersion != result.LatestVersion)
                 {
-                    _btnCheckUpdate.Enabled = false;
-                    _btnCheckUpdate.ShowDot = false;
-                    _btnCheckUpdate.Text = "检查中...";
+                    _notifiedUpdateVersion = result.LatestVersion;
+                    string message = "发现新版本 v" + result.LatestVersion;
+                    AppendLog(message + "，点击顶部横幅查看更新公告。");
+                    if (silent && !Visible && !FullscreenHelper.IsUserInFullscreen(Handle))
+                    {
+                        _lastTrayTipWasUpdate = true;
+                        ShowTrayTip(message, "点击此处查看更新公告并一键升级。", ToolTipIcon.Info);
+                    }
                 }
-                AppendLog("正在连接 GitHub 检查更新...");
+                if (!silent) ShowUpdateDialog(result);
             }
-
-            string etag = _cachedUpdateETag;
-            ThreadPool.QueueUserWorkItem(delegate
+            else if (!silent)
             {
-                UpdateCheckResult res = UpdateChecker.CheckLatest(etag);
-                SafeUi(delegate
-                {
-                    _isCheckingUpdate = false;
-                    if (!string.IsNullOrEmpty(res.ETag))
-                    {
-                        _cachedUpdateETag = res.ETag;
-                    }
-
-                    if (_btnCheckUpdate != null && !_btnCheckUpdate.IsDisposed)
-                    {
-                        _btnCheckUpdate.Enabled = true;
-                        if (_pendingUpdate != null && _pendingUpdate.HasUpdate)
-                        {
-                            _btnCheckUpdate.ShowDot = true;
-                            _btnCheckUpdate.DotColor = BrandRed;
-                            _btnCheckUpdate.Text = "有新版本";
-                            _btnCheckUpdate.ForeColor = BrandRed;
-                        }
-                        else
-                        {
-                            _btnCheckUpdate.ShowDot = false;
-                            _btnCheckUpdate.Text = "检查更新";
-                            _btnCheckUpdate.ForeColor = Color.FromArgb(75, 85, 99);
-                        }
-                        _btnCheckUpdate.Invalidate();
-                    }
-
-                    if (!res.Success)
-                    {
-                        if (silent) return;
-                        string msg = string.IsNullOrEmpty(res.ErrorMessage)
-                            ? "访问 GitHub 失败，可能需要开启代理。"
-                            : res.ErrorMessage;
-                        AppendLog("检查更新失败: " + msg);
-                        MessageBox.Show(
-                            Visible ? (IWin32Window)this : null,
-                            msg,
-                            "检查更新",
-                            MessageBoxButtons.OK,
-                            MessageBoxIcon.Warning);
-                        return;
-                    }
-
-                    if (res.NotModified)
-                    {
-                        if (_pendingUpdate != null && _pendingUpdate.HasUpdate)
-                        {
-                            ShowUpdateBanner(_pendingUpdate);
-                            if (!silent) OpenPendingUpdateDialog();
-                        }
-                        else if (!silent)
-                        {
-                            AppendLog(string.Format("当前已是最新版本（v{0}）。", AppMeta.CurrentVersion));
-                            MessageBox.Show(
-                                Visible ? (IWin32Window)this : null,
-                                string.Format("当前已是最新版本（v{0}）。", AppMeta.CurrentVersion),
-                                "检查更新",
-                                MessageBoxButtons.OK,
-                                MessageBoxIcon.Information);
-                        }
-                        return;
-                    }
-
-                    if (res.NoReleaseYet)
-                    {
-                        if (silent) return;
-                        AppendLog(string.Format("检查更新: 暂未发布 Release（当前 v{0}）。", res.CurrentVersion));
-                        MessageBox.Show(
-                            Visible ? (IWin32Window)this : null,
-                            string.Format("当前已是最新版本（v{0}）。", res.CurrentVersion),
-                            "检查更新",
-                            MessageBoxButtons.OK,
-                            MessageBoxIcon.Information);
-                        return;
-                    }
-
-                    if (res.HasUpdate)
-                    {
-                        ShowUpdateBanner(res);
-                        bool isNewDiscovery = !string.Equals(_notifiedUpdateVersion, res.LatestVersion, StringComparison.OrdinalIgnoreCase);
-                        if (isNewDiscovery)
-                        {
-                            _notifiedUpdateVersion = res.LatestVersion;
-                            string via = res.UsedMirror ? "（加速通道）" : "";
-                            AppendLog(string.Format("发现新版本 v{0}{1}（当前 v{2}），点击顶部横幅查看更新公告。", res.LatestVersion, via, res.CurrentVersion));
-                            if (silent && !Visible && !FullscreenHelper.IsUserInFullscreen(Handle))
-                            {
-                                _lastTrayTipWasUpdate = true;
-                                ShowTrayTip(
-                                    string.Format("发现新版本 v{0}", res.LatestVersion),
-                                    "点击此处或打开主界面查看更新公告并一键升级。",
-                                    ToolTipIcon.Info);
-                            }
-                        }
-                        if (!silent)
-                        {
-                            OpenPendingUpdateDialog();
-                        }
-                    }
-                    else if (!silent)
-                    {
-                        string via = res.UsedMirror ? "（加速通道）" : "";
-                        AppendLog(string.Format("当前已是最新版本（v{0}）{1}。", res.CurrentVersion, via));
-                        MessageBox.Show(
-                            Visible ? (IWin32Window)this : null,
-                            string.Format("当前已是最新版本（v{0}）。", res.CurrentVersion),
-                            "检查更新",
-                            MessageBoxButtons.OK,
-                            MessageBoxIcon.Information);
-                    }
-                });
-            });
+                AppendLog(result.Message);
+                if (result.State == UpdateState.Current)
+                    MessageBox.Show(Visible ? (IWin32Window)this : null, result.Message, "检查更新",
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                else ShowUpdateDialog(result);
+            }
         }
 
         private void ShowReconnectNotice(DateTime reconnectLocal, string nextReconnectText, string scene, DeviceProfile profile)
