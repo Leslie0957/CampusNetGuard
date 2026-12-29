@@ -1,0 +1,12 @@
+{
+  "version": "2.0.2",
+  "tag": "v2.0.2",
+  "name": "v2.0.2",
+  "asset_name": "CampusNetGuard-v2.0.2-win.exe",
+  "sha256": "af8f49310890ad685fc4ecf575c95008af330c85f04d331932968681eaf25382",
+  "release_url": "https://github.com/Leslie0957/CampusNetGuard/releases/tag/v2.0.2",
+  "download_url": "https://github.com/Leslie0957/CampusNetGuard/releases/download/v2.0.2/CampusNetGuard-v2.0.2-win.exe",
+  "checksum_url": "https://github.com/Leslie0957/CampusNetGuard/releases/download/v2.0.2/SHA256SUMS.txt",
+  "notes": "### 更新摘要\n- 修复软件内一键更新偶发「校验文件下载失败」的问题，大幅提升新版本发布后立即可升级的成功率\n- 优先直接读取 GitHub 接口自带的官方 SHA-256 摘要，并优化备用更新通道顺序，避免命中旧版 CDN 缓存\n\n### 详细说明\n- **直接解析 GitHub 官方资产校验值**：检查更新时直接读取 GitHub Releases 接口返回的 `assets[].digest`（`sha256:...`），无需再额外请求容易超时或被阻断的 `SHA256SUMS.txt` 即可完成完整性校验。\n- **跳过旧版 CDN 缓存节点**：回退查询备用更新清单校验文件或检查新版本时，若前一条 CDN 节点仍缓存旧版本，会自动继续向后查询直至命中匹配目标文件或更新版本。\n- **实时回源通道优先**：调整备用更新清单顺序，优先使用无缓存延迟的 `gh-proxy.com`、`hk.gh-proxy.com`、`gh-proxy.org` 实时回源线路，`jsDelivr` 节点作为后备兜底，确保新版本发布后即可立即被检出并完成校验。",
+  "published_at": "2026-12-29T07:54:44Z"
+}
