@@ -183,7 +183,8 @@ namespace CampusNetGuard
                     return;
                 }
                 _sleepUntil = DateTime.MinValue;
-                if (!manualCheck && _state == PortalState.Unreachable) _retry.Reset();
+                PortalState previousState = _state;
+                if (!manualCheck && previousState == PortalState.Unreachable) _retry.Reset();
                 if (st.IsOnline)
                 {
                     _retry.Reset();
@@ -195,7 +196,8 @@ namespace CampusNetGuard
                     if (!refresh && !logout)
                     {
                         SetStatus(_cfg.GuardEnabled ? "在线 · 守护中" : "校园网在线", _lastOnlineSubInfo, OkGreen);
-                        if (!silent) AppendLog("检测结果：校园网在线。");
+                        string onlineLog = CampusNetwork.OnlineLogMessage(previousState, silent);
+                        if (!string.IsNullOrEmpty(onlineLog)) AppendLog(onlineLog);
                         return;
                     }
 

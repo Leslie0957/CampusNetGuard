@@ -71,6 +71,13 @@ namespace CampusNetGuard
             State(500, @"dr1002({""result"":0})", PortalState.Unreachable);
             State(0, "", PortalState.Unreachable);
 
+            Check(CampusNetwork.OnlineLogMessage(PortalState.Unreachable, true) == "已恢复连接认证网关，校园网在线。", "silent recovery log");
+            Check(CampusNetwork.OnlineLogMessage(PortalState.Online, true) == null, "silent online no spam");
+            Check(CampusNetwork.OnlineLogMessage(PortalState.Unknown, true) == null, "silent unknown no spam");
+            Check(CampusNetwork.OnlineLogMessage(PortalState.Offline, true) == null, "silent offline no spam");
+            Check(CampusNetwork.OnlineLogMessage(PortalState.Unreachable, false) == "检测结果：校园网在线。", "explicit check log");
+            Check(CampusNetwork.OnlineLogMessage(PortalState.Online, false) == "检测结果：校园网在线。", "explicit online log");
+
             var retry = new RetryPolicy();
             DateTime now = DateTime.UtcNow;
             foreach (int delay in new int[] { 5, 15, 30, 60, 300, 300 })

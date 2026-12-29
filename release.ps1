@@ -106,8 +106,10 @@ if ($DryRun) {
     exit 0
 }
 
-# 3. 停止可能占用的旧进程并执行编译（同时写入 VERSION）
-Get-Process -Name 'CampusNetGuard','校园网登录工具' -ErrorAction SilentlyContinue | Stop-Process -Force
+# 3. 停止项目目录内可能占用的旧进程并执行编译（不影响桌面等其他位置的独立副本）
+Get-Process -Name 'CampusNetGuard','校园网登录工具' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase) } |
+    Stop-Process -Force
 Start-Sleep -Milliseconds 300
 
 $buildScript = Join-Path $root 'build.ps1'

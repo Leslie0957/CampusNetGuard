@@ -34,6 +34,13 @@ namespace CampusNetGuard
             catch (ArgumentException) { return PortalState.Unknown; }
             catch (InvalidOperationException) { return PortalState.Unknown; }
         }
+
+        public static string OnlineLogMessage(PortalState previousState, bool silent)
+        {
+            if (!silent) return "检测结果：校园网在线。";
+            if (previousState == PortalState.Unreachable) return "已恢复连接认证网关，校园网在线。";
+            return null;
+        }
     }
 
     internal sealed class RetryPolicy
