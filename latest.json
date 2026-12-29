@@ -1,12 +1,12 @@
 {
-  "version": "2.2.0",
-  "tag": "v2.2.0",
-  "name": "v2.2.0",
-  "asset_name": "CampusNetGuard-v2.2.0-win.exe",
-  "sha256": "229dd59743ff22ebe13533384ef9f0ae950f8183dee7b87eee5b350f21f5680d",
-  "release_url": "https://github.com/Leslie0957/CampusNetGuard/releases/tag/v2.2.0",
-  "download_url": "https://github.com/Leslie0957/CampusNetGuard/releases/download/v2.2.0/CampusNetGuard-v2.2.0-win.exe",
-  "checksum_url": "https://github.com/Leslie0957/CampusNetGuard/releases/download/v2.2.0/SHA256SUMS.txt",
-  "notes": "### 更新摘要\n- 运行统计新增累计、周报和月报，隔几天打开也能回看每天的在线时长和重连情况。\n- 本次在线时长和下次检测时间移入运行统计，收起卡片也能看到。\n- 运行日志默认显示最近四行，拉高窗口可以看得更多。\n\n### 详细说明\n- **累计与今日**　收起卡片即可查看累计在线时长和成功重连次数。展开后可查看在线时长、自动重连次数、重连成功次数、异常掉线次数和最近重连时间。累计页还显示近 7 天的在线趋势。\n- **周报与月报**　周报从周一开始，月报按自然月统计。每根柱子代表一天，越高表示当天累计在线越久。悬停可查看当天的详细数据，点击日期可返回本周或本月。\n- **本次登录信息**　移除顶部时长横幅，改在运行统计中显示本次在线时长和下次检测、重试或定时刷新时间。悬停可查看计时起点。原有显示偏好继续生效，可在守护设置中调整。\n- **运行日志**　根据字体行高留出四行空间，新增日志会滚动到最新一行。长消息仍会自动换行，向上滚动可查看更早的记录。\n- **统计范围与升级**　开启守护后，最小化到托盘仍会累计检测到的在线时长。退出程序、电脑休眠、离线或网络状态未知的时间不计入统计。每日汇总只保存在本机，升级会保留旧版统计文件中现有的一天，无法补回此前已被清除的记录。",
-  "published_at": "2026-12-29T16:09:35Z"
+  "version": "2.2.1",
+  "tag": "v2.2.1",
+  "name": "v2.2.1",
+  "asset_name": "CampusNetGuard-v2.2.1-win.exe",
+  "sha256": "e279f9fa51fe2795a4dd26516d897c43a6136077512f0bb134dee35989eb39e9",
+  "release_url": "https://github.com/Leslie0957/CampusNetGuard/releases/tag/v2.2.1",
+  "download_url": "https://github.com/Leslie0957/CampusNetGuard/releases/download/v2.2.1/CampusNetGuard-v2.2.1-win.exe",
+  "checksum_url": "https://github.com/Leslie0957/CampusNetGuard/releases/download/v2.2.1/SHA256SUMS.txt",
+  "notes": "### 更新摘要\n- 更新文件被短暂占用时会自动重试，文件校验要求保持不变。\n- 替换前会等待旧程序完全退出。更新失败时，本机日志会记录出错的步骤和回退结果。\n- 本次升级由当前版本执行，安装新版后再更新即可使用完整诊断。\n\n### 详细说明\n- **下载和退出**　先在程序所在目录下载临时文件，核对官方 SHA-256。独立替换程序复核更新包和原文件，准备就绪后旧版才退出。等待就绪的时间从 8 秒延长到 15 秒。\n- **文件替换**　收到确认后最多等待旧进程退出 20 秒。旧进程仍在运行时取消替换。文件短暂被占用时会重试，校验不一致时直接停止。旧版退出后再次核对文件，原位替换并保留备份。\n- **启动与回退**　替换后再次校验新版，收到启动确认并确认进程仍在运行后才清理备份。新版提前退出或未按时确认时尝试恢复旧版，记录恢复结果。\n- **本机诊断**　替换准备失败时可点击「复制诊断」。从本版发起更新时，%APPDATA%\\CampusNetGuard\\update.log 会记录替换步骤、时间、错误码和结果，不记录账号、密码、文件路径或完整下载链接。\n- **从旧版升级**　若旧版仍提示无法启动替换程序，请先复制诊断。也可从发布页下载 CampusNetGuard-v2.2.1-win.exe 和 SHA256SUMS.txt，核对 SHA-256 后，从托盘退出旧版，按原文件名替换并启动。用户配置和运行统计保留。",
+  "published_at": "2026-12-29T16:40:33Z"
 }
