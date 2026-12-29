@@ -82,6 +82,26 @@ namespace CampusNetGuard
                 var info = checker.Check(true, CancellationToken.None);
                 if (!info.HasUpdate || info.LatestVersion != Environment.GetEnvironmentVariable("FIXTURE_TARGET"))
                     throw new Exception(info.Message + info.Trace.Report());
+                if (args[0] == "dialog")
+                {
+                    // Run the same async UI handoff as a click, without showing a real update window.
+                    bool restart = false;
+                    using (var dialog = new UpdateAvailableDialog(1, null, info, checker, r => {}, () => restart = true))
+                    {
+                        var handle = dialog.Handle;
+                        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic |
+                            System.Reflection.BindingFlags.Instance;
+                        typeof(UpdateAvailableDialog).GetMethod("StartInAppUpdate", flags).Invoke(dialog, null);
+                        var clock = Stopwatch.StartNew();
+                        while (!restart && !dialog.NeedsRetry && clock.ElapsedMilliseconds < 20000)
+                        {
+                            Application.DoEvents();
+                            Thread.Sleep(10);
+                        }
+                        if (!restart || dialog.CancelBeforeExit()) throw new Exception("dialog handoff: " + info.Trace.Report());
+                    }
+                    return 0;
+                }
                 if (args[0] == "cache")
                 {
                     info = checker.Check(false, CancellationToken.None);
@@ -91,10 +111,48 @@ namespace CampusNetGuard
                     (n,m) => {}, CancellationToken.None, UpdateTransport.Get);
                 if (!dl.Success) throw new Exception(dl.ErrorMessage + info.Trace.Report());
                 var id = Guid.NewGuid().ToString("N");
+#if OLD_WORKER
                 if (!SelfUpdate.LaunchSelfReplaceScript(dl, id, CancellationToken.None))
                     throw new Exception("worker failed to initialize");
+#else
+                int expected = 0;
+                if (args[0] == "prepare-changed") { File.AppendAllText(dl.FilePath, "changed"); expected = 42; }
+                if (args[0] == "prepare-missing") { File.Delete(dl.FilePath); expected = 46; }
+                if (args[0] == "prepare-locked") expected = 44;
+                string error;
+                using (var held = expected == 44 || args[0] == "prepare-released"
+                    ? File.Open(dl.FilePath, FileMode.Open, FileAccess.Read, FileShare.None) : null)
+                {
+                    if (args[0] == "prepare-released")
+                        System.Threading.Tasks.Task.Run(delegate { Thread.Sleep(1200); held.Dispose(); });
+                    error = SelfUpdate.PrepareReplacement(dl, id, CancellationToken.None, info);
+                }
+                if (expected != 0)
+                {
+                    var report = info.Trace.Report();
+                    if (error != SelfUpdate.PreparationError(expected) || !report.Contains("exit=" + expected + " ")
+                        || report.Contains(dir) || report.Contains(dl.VerifiedSha256))
+                        throw new Exception("wrong preparation diagnostic: " + report);
+                    if (!UpdateDownloader.Delete(dl.FilePath)) throw new Exception("staging cleanup failed");
+                    return 0;
+                }
+                if (error != null) throw new Exception(error + info.Trace.Report());
+#endif
                 if (args[0] == "changed") File.AppendAllText(dl.FilePath, "changed");
+                if (args[0] == "no-commit")
+                {
+                    for (int i = 0; i < 180 && File.Exists(dl.FilePath); i++) Thread.Sleep(100);
+                    if (File.Exists(dl.FilePath)) throw new Exception("worker did not expire");
+                    return 0;
+                }
                 if (!SelfUpdate.Commit(id)) throw new Exception("commit");
+                if (args[0] == "slow-exit" || args[0] == "exit-timeout")
+                {
+                    Thread.Sleep(args[0] == "slow-exit" ? 1600 : 21000);
+                    if (File.Exists(Application.ExecutablePath + "." + id + ".bak") ||
+                        (args[0] == "slow-exit" && !File.Exists(dl.FilePath)))
+                        throw new Exception("replacement before original exited");
+                }
 #endif
                 return 0;
             }

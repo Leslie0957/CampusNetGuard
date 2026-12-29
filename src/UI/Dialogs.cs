@@ -697,13 +697,18 @@ namespace CampusNetGuard
 
                 SetProgressState(98, "校验通过，正在准备重启…", gray);
                 string id = Guid.NewGuid().ToString("N");
-                bool ready = await Task.Run(() => SelfUpdate.LaunchSelfReplaceScript(download, id, token));
+                string error = await Task.Run(() => SelfUpdate.PrepareReplacement(download, id, token, _info));
                 token.ThrowIfCancellationRequested();
                 if (IsDisposed) return;
-                if (!ready || !SelfUpdate.Commit(id))
+                if (error != null)
                 {
-                    _info.Trace.Add("替换准备", _info.Release.Version, "失败");
-                    Fail("无法启动替换程序，已保留原版本。");
+                    Fail(error);
+                    return;
+                }
+                if (!SelfUpdate.Commit(id))
+                {
+                    _info.Trace.Add("发送替换确认", _info.Release.Version, "失败");
+                    Fail("替换确认失败，已保留原版本。");
                     return;
                 }
 

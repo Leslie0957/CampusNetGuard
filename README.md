@@ -160,6 +160,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -SetVersion 2.0.0
   - `%APPDATA%\CampusNetGuard\statistics.json` 保存当前统计日的数据，沿用旧版格式。
   - 同目录下的 `statistics-history.json` 按日期长期保留每日汇总，`.bak` 保存上一次归档。统计文件不含账号、密码、IP 或 MAC，不上传。
   - `%APPDATA%\CampusNetGuard\guard.log`：运行状态日志，仅记录时间与认证结果，不记录密码。
+  - `%APPDATA%\CampusNetGuard\update.log` 从 v2.2.1 发起更新时记录替换阶段、时间、错误码和回退结果。相同方括号短编号的记录属于同一次更新。达到 128 KB 后，下次准备替换时重新开始记录。
 - **网络访问**：
   - 仅在校园网检测与认证时访问学校认证网关及 Windows 连通性探测地址。
   - 仅在检查或下载更新时访问 GitHub，直连失败时回退至 `jsDelivr` / `gh-proxy` 备用镜像（所有更新包均使用官方摘要校验 SHA-256）。更新请求不携带校园网账号、密码、运行统计或诊断报告，软件无任何遥测上报。
