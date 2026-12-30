@@ -21,8 +21,8 @@ namespace CampusNetGuard
             DoubleBuffered = true;
             ResizeRedraw = true;
             BackColor = Color.White;
-            ForeColor = Color.FromArgb(106, 117, 136);
-            Font = new Font("Microsoft YaHei UI", 8F);
+            ForeColor = UiTheme.InkMuted;
+            Font = UiTheme.CreateFont(UiTheme.SizeCaption, false);
             AccessibleRole = AccessibleRole.Chart;
             AccessibleName = "每日在线时长";
         }
@@ -75,10 +75,10 @@ namespace CampusNetGuard
             if (hover < 0)
                 return period == StatisticsPeriod.Total ? "近 7 天在线时长" : "每日在线时长";
             var day = days[hover];
-            string date = first.AddDays(hover).ToString("M 月 d 日");
-            if (day == null) return date + "   ·   无记录";
-            return date + "   ·   在线 " + StatisticsPanel.Duration(day.OnlineTicks) +
-                "   ·   重连成功 " + day.Successes + " 次   ·   异常掉线 " + day.Drops + " 次";
+            string date = first.AddDays(hover).ToString("MM-dd");
+            if (day == null) return date + " · 无记录";
+            return date + " · 在线 " + StatisticsPanel.Duration(day.OnlineTicks) +
+                " · 重连 " + day.Successes + " 次 · 掉线 " + day.Drops + " 次";
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -87,7 +87,7 @@ namespace CampusNetGuard
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var text = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
-            var heading = new Rectangle(S(4), 0, Width - S(8), S(21));
+            var heading = new Rectangle(S(2), 0, Width - S(4), S(21));
             TextRenderer.DrawText(g, Description(), Font, heading, ForeColor, text);
             if (recorded == 0)
             {
@@ -97,18 +97,19 @@ namespace CampusNetGuard
             }
             if (hover < 0)
                 TextRenderer.DrawText(g, period == StatisticsPeriod.Month && peak > 0 ?
-                    "单日最长 " + StatisticsPanel.Duration(peak * TimeSpan.TicksPerSecond) + "   ·   悬停查看详情" : "悬停查看每日详情",
+                    "单日最长 " + StatisticsPanel.Duration(peak * TimeSpan.TicksPerSecond) + " · 悬停查看详情" : "悬停查看每日详情",
                     Font, heading, ForeColor, text | TextFormatFlags.Right);
 
             int bottom = Height - S(20);
             int plotHeight = bottom - S(40);
             if (plotHeight <= 0) return;
-            g.DrawLine(Pens.Gainsboro, 0, bottom, Width, bottom);
+            using (var basePen = new Pen(UiTheme.Divider, 1f))
+                g.DrawLine(basePen, 0, bottom, Width, bottom);
             float step = Width / (float)count;
             bool month = period == StatisticsPeriod.Month;
             float bar = Math.Min(S(25), step * (month ? 0.66f : 0.51f));
-            var accent = Color.FromArgb(20, 145, 77);
-            using (var normal = new SolidBrush(Color.FromArgb(142, 207, 173)))
+            var accent = UiTheme.OkGreen;
+            using (var normal = new SolidBrush(UiTheme.OkGreenBarMuted))
             using (var active = new SolidBrush(accent))
             {
                 for (int i = 0; i < count; i++)
@@ -137,12 +138,12 @@ namespace CampusNetGuard
                         if (date <= today) TextRenderer.DrawText(g, value, Font, label, ink, centerText);
                     }
                     if (month && i != 0 && date.Day % 5 != 0) continue;
-                    string axis = month ? date.Day.ToString() : date == today ? "今天" :
-                        period == StatisticsPeriod.Week ? "周" + "日一二三四五六"[(int)date.DayOfWeek] : date.ToString("M/d");
+                    string axis = month ? date.Day.ToString("00") : date == today ? "今日" :
+                        period == StatisticsPeriod.Week ? "周" + "日一二三四五六"[(int)date.DayOfWeek] : date.ToString("MM-dd");
                     int width = month ? S(24) : (int)step;
                     int x = Math.Max(0, Math.Min(Width - width, (int)center - width / 2));
                     TextRenderer.DrawText(g, axis, Font, new Rectangle(x, bottom + S(1), width, S(19)),
-                        date > today ? Color.FromArgb(166, 174, 185) : ink, centerText);
+                        date > today ? UiTheme.InkDisabled : ink, centerText);
                 }
             }
         }

@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -9,20 +10,18 @@ namespace CampusNetGuard
 {
     internal sealed class NetworkDiagnosticDialog : Form
     {
-        private static readonly Color Ink = Color.FromArgb(29, 39, 56);
-        private static readonly Color Muted = Color.FromArgb(91, 105, 124);
-        private static readonly Color Good = Color.FromArgb(12, 125, 84);
-        private static readonly Color Warning = Color.FromArgb(168, 88, 16);
-        private static readonly Color Brand = Color.FromArgb(188, 29, 40);
         private readonly float _scale;
         private readonly string _host;
         private readonly int _port;
+        private readonly Panel _statusIcon;
         private readonly Label _title, _hint, _note;
         private readonly Label[] _results = new Label[DiagnosticReport.Names.Length];
         private readonly RoundedButton _copy, _retry;
         private readonly Panel _body;
         private CancellationTokenSource _active;
         private DiagnosticReport _report;
+        private UiIconKind _iconKind = UiIconKind.Activity;
+        private Color _iconColor = UiTheme.InkSecondary;
 
         private int S(int value) { return (int)Math.Round(value * _scale); }
 
@@ -39,32 +38,59 @@ namespace CampusNetGuard
             FormBorderStyle = FormBorderStyle.FixedDialog;
             ShowInTaskbar = MinimizeBox = MaximizeBox = false;
             KeyPreview = true;
-            ClientSize = new Size(S(450), S(446));
+            ClientSize = new Size(S(448), S(432));
+
             _body = new Panel { BackColor = Color.White, Size = ClientSize };
             Controls.Add(_body);
-            _title = AddText(_body, "正在检测网络…", 24, 16, 400, 34, 14, Ink, true);
-            _hint = AddText(_body, "只查询网络和认证状态，不会提交账号密码。", 25, 52, 400, 46, 9, Muted);
+
+            _statusIcon = new Panel { BackColor = Color.White };
+            _statusIcon.SetBounds(S(22), S(21), S(22), S(22));
+            _statusIcon.Paint += delegate(object s, PaintEventArgs e)
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                float pad = Math.Max(1f, 2f * _scale);
+                RectangleF box = new RectangleF(pad, pad, _statusIcon.Width - pad * 2f, _statusIcon.Height - pad * 2f);
+                UiIcons.Draw(e.Graphics, _iconKind, box, _iconColor, Math.Max(1.4f, 1.5f * _scale));
+            };
+            _body.Controls.Add(_statusIcon);
+
+            _title = AddText(_body, "正在检测网络…", 48, 18, 376, 28, UiTheme.SizeTitle, UiTheme.InkPrimary, true);
+            _hint = AddText(_body, "只查询网络和认证状态，不会提交账号密码。", 22, 50, 404, 38, UiTheme.SizeCaption, UiTheme.InkSecondary);
             _hint.TextAlign = ContentAlignment.TopLeft;
 
-            var card = new RoundedPanel { CornerRadius = S(12), FillColor = Color.White };
-            card.SetBounds(S(24), S(102), S(402), S(212));
+            var card = new RoundedPanel
+            {
+                CornerRadius = S(10),
+                FillColor = UiTheme.SurfaceRaised,
+                BorderColor = Color.Transparent,
+                BorderWidth = 0f
+            };
+            card.SetBounds(S(22), S(96), S(404), S(202));
             _body.Controls.Add(card);
+
             for (int i = 0; i < _results.Length; i++)
             {
-                int y = 6 + i * 40;
-                AddText(card, DiagnosticReport.Names[i], 16, y, 151, 40, 9.4F, Ink);
-                _results[i] = AddText(card, "待检测", 170, y, 214, 40, 9.2F, Muted, true);
+                int y = 5 + i * 38;
+                AddText(card, DiagnosticReport.Names[i], 14, y, 146, 38, UiTheme.SizeBody, UiTheme.InkSecondary);
+                _results[i] = AddText(card, "待检测", 164, y, 224, 38, UiTheme.SizeBody, UiTheme.InkMuted, true);
                 _results[i].TextAlign = ContentAlignment.MiddleRight;
                 if (i == 0) continue;
-                var line = new Panel { BackColor = Color.FromArgb(237, 240, 244) };
-                line.SetBounds(S(16), S(y), S(368), Math.Max(1, S(1)));
+                var line = new Panel { BackColor = Color.FromArgb(234, 237, 242) };
+                line.SetBounds(S(14), S(y), S(376), Math.Max(1, S(1)));
                 card.Controls.Add(line);
             }
 
-            _note = AddText(_body, "", 24, 324, 402, 46, 8.6F, Muted);
-            _retry = ButtonAt("重新检测", 24, 100, false);
-            _copy = ButtonAt("复制脱敏报告", 204, 132, true);
-            RoundedButton close = ButtonAt("关闭", 346, 80, false);
+            _note = AddText(_body, "", 22, 308, 404, 36, UiTheme.SizeCaption, UiTheme.InkMuted);
+
+            var divider = new Panel { BackColor = UiTheme.Divider };
+            divider.SetBounds(0, S(358), S(448), Math.Max(1, S(1)));
+            _body.Controls.Add(divider);
+
+            _retry = ButtonAt("重新检测", 22, 102, UiIconKind.Refresh, false, false);
+            RoundedButton close = ButtonAt("关闭", 214, 64, UiIconKind.None, false, true);
+            _copy = ButtonAt("复制脱敏报告", 286, 140, UiIconKind.Copy, true, false);
+
             _copy.Enabled = _retry.Enabled = false;
             close.Click += delegate { Close(); };
             _retry.Click += delegate { StartCheck(); };
@@ -75,8 +101,10 @@ namespace CampusNetGuard
         {
             var label = new Label
             {
-                Text = text, ForeColor = color, BackColor = Color.White,
-                Font = new Font("Microsoft YaHei UI", size, bold ? FontStyle.Bold : FontStyle.Regular),
+                Text = text,
+                ForeColor = color,
+                BackColor = parent is RoundedPanel ? ((RoundedPanel)parent).FillColor : Color.White,
+                Font = UiTheme.CreateFont(size, bold),
                 TextAlign = ContentAlignment.MiddleLeft
             };
             label.SetBounds(S(x), S(y), S(w), S(h));
@@ -84,19 +112,32 @@ namespace CampusNetGuard
             return label;
         }
 
-        private RoundedButton ButtonAt(string text, int x, int width, bool primary)
+        private RoundedButton ButtonAt(string text, int x, int width, UiIconKind icon, bool primary, bool ghost)
         {
             var button = new RoundedButton
             {
-                Text = text, AccessibleName = text, AccessibleRole = AccessibleRole.PushButton,
-                Font = new Font("Microsoft YaHei UI", 9.1F),
-                ForeColor = primary ? Color.White : Ink,
-                FillColor = primary ? Brand : Color.FromArgb(244, 246, 249),
-                HoverColor = primary ? Color.FromArgb(166, 22, 32) : Color.FromArgb(234, 238, 244),
-                PressColor = primary ? Color.FromArgb(145, 15, 26) : Color.FromArgb(223, 229, 236),
-                CornerRadius = S(8)
+                Text = text,
+                AccessibleName = text,
+                AccessibleRole = AccessibleRole.PushButton,
+                Font = UiTheme.CreateFont(UiTheme.SizeBody, primary),
+                CornerRadius = S(7),
+                Icon = icon,
+                IconSize = S(13)
             };
-            button.SetBounds(S(x), S(384), S(width), S(38));
+            if (primary)
+            {
+                UiTheme.StylePrimary(button, UiTheme.CalmDark, UiTheme.CalmDarkHover);
+                button.PressColor = UiTheme.CalmDarkPress;
+            }
+            else if (ghost)
+            {
+                UiTheme.StyleGhost(button);
+            }
+            else
+            {
+                UiTheme.StyleSecondary(button);
+            }
+            button.SetBounds(S(x), S(374), S(width), S(36));
             _body.Controls.Add(button);
             return button;
         }
@@ -114,15 +155,18 @@ namespace CampusNetGuard
             _active = source;
             var token = source.Token;
             _report = null;
-            _title.ForeColor = Ink;
+            _iconKind = UiIconKind.Activity;
+            _iconColor = UiTheme.InkSecondary;
+            _statusIcon.Invalidate();
+            _title.ForeColor = UiTheme.InkPrimary;
             _title.Text = "正在检测网络…";
             _hint.Text = "只查询网络和认证状态，不会提交账号密码。";
             _note.Text = "关闭窗口可取消检测。";
-            _note.ForeColor = Muted;
+            _note.ForeColor = UiTheme.InkMuted;
             _copy.Enabled = _retry.Enabled = false;
             foreach (Label result in _results)
             {
-                result.ForeColor = Muted;
+                result.ForeColor = UiTheme.InkMuted;
                 result.Text = "检测中…";
             }
             try
@@ -142,16 +186,22 @@ namespace CampusNetGuard
         private void Present(DiagnosticReport report)
         {
             _report = report;
+            bool ok = report.Marks[4] == CheckMark.Passed;
+            _iconKind = ok ? UiIconKind.CheckCircle : UiIconKind.AlertCircle;
+            _iconColor = ok ? UiTheme.OkGreen : UiTheme.WarnAmber;
+            _statusIcon.Invalidate();
             _title.Text = report.Summary;
-            _title.ForeColor = report.Marks[4] == CheckMark.Passed ? Good : Ink;
+            _title.ForeColor = ok ? UiTheme.OkGreen : UiTheme.InkPrimary;
             _hint.Text = report.Advice;
             for (int i = 0; i < _results.Length; i++)
             {
                 CheckMark mark = report.Marks[i];
                 _results[i].Text = report.Results[i];
-                _results[i].ForeColor = mark == CheckMark.Passed ? Good : mark == CheckMark.Attention ? Warning : Muted;
+                _results[i].ForeColor = mark == CheckMark.Passed ? UiTheme.OkGreen
+                    : mark == CheckMark.Attention ? UiTheme.WarnAmber
+                    : UiTheme.InkMuted;
             }
-            _note.Text = report.CheckedAt.ToString("HH:mm:ss") + "  检测完成 · 报告不含账号、密码、IP 或 MAC 地址。";
+            _note.Text = report.CheckedAt.ToString("HH:mm:ss") + " 检测完成 · 报告不含账号、密码、IP 或 MAC 地址。";
             _copy.Enabled = true;
         }
 
@@ -161,12 +211,12 @@ namespace CampusNetGuard
             try
             {
                 Clipboard.SetText(_report.ToShareText());
-                _note.ForeColor = Good;
+                _note.ForeColor = UiTheme.OkGreen;
                 _note.Text = "脱敏报告已复制，可粘贴给维护者排查。";
             }
             catch (ExternalException)
             {
-                _note.ForeColor = Warning;
+                _note.ForeColor = UiTheme.WarnAmber;
                 _note.Text = "剪贴板暂不可用，请稍后重新复制。";
             }
         }

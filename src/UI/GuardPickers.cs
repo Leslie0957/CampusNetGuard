@@ -8,10 +8,29 @@ namespace CampusNetGuard
     internal abstract class GuardPicker : Control, IMessageFilter
     {
         private bool _hover;
+        private bool _dimmed;
         protected int ArrowX { get { return Width - Height / 2; } }
         protected int ContentWidth { get { return Width - Height; } }
         protected const TextFormatFlags Center = TextFormatFlags.HorizontalCenter |
             TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+
+        public bool Dimmed
+        {
+            get { return _dimmed; }
+            set
+            {
+                if (_dimmed != value)
+                {
+                    _dimmed = value;
+                    Invalidate();
+                }
+            }
+        }
+
+        protected Color ActiveTextColor
+        {
+            get { return _dimmed && !Focused ? UiTheme.InkMuted : ForeColor; }
+        }
 
         protected GuardPicker()
         {
@@ -19,7 +38,7 @@ namespace CampusNetGuard
                 ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
             SetStyle(ControlStyles.StandardDoubleClick, false);
             BackColor = Color.White;
-            ForeColor = Color.FromArgb(40, 49, 64);
+            ForeColor = UiTheme.InkPrimary;
             Cursor = Cursors.Hand;
             TabStop = true;
         }
@@ -29,7 +48,7 @@ namespace CampusNetGuard
             if (!Focused) return;
             r.Inflate(0, -Height / 6);
             using (var path = UiDraw.CreateRoundedRect(r, Height / 9f))
-            using (var brush = new SolidBrush(Color.FromArgb(218, 231, 249))) g.FillPath(brush, path);
+            using (var brush = new SolidBrush(UiTheme.FocusFill)) g.FillPath(brush, path);
         }
 
         protected void ClearSelection()
@@ -75,23 +94,31 @@ namespace CampusNetGuard
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            Color edge = Focused ? Color.FromArgb(103, 134, 175) :
-                _hover ? Color.FromArgb(164, 178, 196) : Color.FromArgb(214, 220, 229);
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            Color fillCol = Focused ? Color.White
+                : _hover ? UiTheme.SurfaceHover
+                : (_dimmed ? UiTheme.SurfaceDisabled : UiTheme.SurfaceSubtle);
             float width = Math.Max(1f, Height / 29f);
-            using (var path = UiDraw.CreateRoundedRect(
-                new RectangleF(width / 2, width / 2, Width - width - 1, Height - width - 1), Height * .27f))
-            using (var fill = new SolidBrush(Color.FromArgb(250, 251, 253)))
-            using (var border = new Pen(edge, width))
+            RectangleF rect = new RectangleF(width / 2f, width / 2f, Math.Max(1f, Width - width - 1f), Math.Max(1f, Height - width - 1f));
+            using (var path = UiDraw.CreateRoundedRect(rect, Height * .25f))
+            using (var fill = new SolidBrush(fillCol))
             {
                 g.FillPath(fill, path);
-                g.DrawPath(border, path);
+                if (Focused)
+                {
+                    using (var border = new Pen(UiTheme.FocusBorder, width))
+                    {
+                        g.DrawPath(border, path);
+                    }
+                }
             }
         }
 
         protected void Chevron(Graphics g, float y, int direction)
         {
             float w = Height * .13f, h = w * .52f * direction;
-            using (var pen = new Pen(Color.FromArgb(83, 96, 116), Math.Max(1.2f, Height / 22f)))
+            Color col = _dimmed && !Focused ? UiTheme.InkDisabled : UiTheme.InkSecondary;
+            using (var pen = new Pen(col, Math.Max(1.3f, Height / 20f)))
             {
                 pen.StartCap = pen.EndCap = LineCap.Round;
                 pen.LineJoin = LineJoin.Round;
@@ -170,7 +197,7 @@ namespace CampusNetGuard
             var bounds = new Rectangle(Height / 6, 0, ContentWidth, Height);
             int w = TextRenderer.MeasureText(e.Graphics, Text, Font, Size.Empty, Center).Width + Height / 3;
             DrawSelection(e.Graphics, new Rectangle(bounds.Left + (bounds.Width - w) / 2, 0, w, Height));
-            TextRenderer.DrawText(e.Graphics, Text, Font, bounds, ForeColor, Center);
+            TextRenderer.DrawText(e.Graphics, Text, Font, bounds, ActiveTextColor, Center);
             Chevron(e.Graphics, Height * .5f, 1);
         }
         protected override void OnMouseDown(MouseEventArgs e)
@@ -308,9 +335,10 @@ namespace CampusNetGuard
             var hour = new Rectangle(Middle - w - gap, 0, w, Height);
             var minute = new Rectangle(Middle + gap, 0, w, Height);
             DrawSelection(g, _minutes ? minute : hour);
-            TextRenderer.DrawText(g, Value.Hour.ToString("00"), Font, hour, ForeColor, Center);
-            TextRenderer.DrawText(g, ":", Font, new Rectangle(Middle - gap, 0, gap * 2, Height), ForeColor, Center);
-            TextRenderer.DrawText(g, Value.Minute.ToString("00"), Font, minute, ForeColor, Center);
+            Color ink = ActiveTextColor;
+            TextRenderer.DrawText(g, Value.Hour.ToString("00"), Font, hour, ink, Center);
+            TextRenderer.DrawText(g, ":", Font, new Rectangle(Middle - gap, 0, gap * 2, Height), ink, Center);
+            TextRenderer.DrawText(g, Value.Minute.ToString("00"), Font, minute, ink, Center);
             Chevron(g, Height * .33f, -1);
             Chevron(g, Height * .67f, 1);
         }

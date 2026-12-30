@@ -5,6 +5,262 @@ using System.Windows.Forms;
 
 namespace CampusNetGuard
 {
+    internal static class UiTheme
+    {
+        public static readonly Color BgPage = Color.FromArgb(244, 245, 247);
+        public static readonly Color SurfaceCard = Color.White;
+        public static readonly Color SurfaceSubtle = Color.FromArgb(245, 246, 248);
+        public static readonly Color SurfaceRaised = Color.FromArgb(248, 249, 251);
+        public static readonly Color SurfaceTrack = Color.FromArgb(241, 243, 246);
+        public static readonly Color SurfaceHover = Color.FromArgb(234, 237, 242);
+        public static readonly Color SurfacePress = Color.FromArgb(224, 228, 235);
+        public static readonly Color SurfaceDisabled = Color.FromArgb(247, 248, 250);
+
+        public static readonly Color Divider = Color.FromArgb(240, 242, 245);
+        public static readonly Color BorderSubtle = Color.FromArgb(226, 230, 236);
+        public static readonly Color FocusBorder = Color.FromArgb(148, 163, 184);
+        public static readonly Color FocusFill = Color.FromArgb(232, 237, 244);
+
+        public static readonly Color InkPrimary = Color.FromArgb(31, 35, 41);
+        public static readonly Color InkSecondary = Color.FromArgb(78, 89, 105);
+        public static readonly Color InkMuted = Color.FromArgb(134, 144, 156);
+        public static readonly Color InkDisabled = Color.FromArgb(182, 189, 198);
+
+        public static readonly Color BrandRed = Color.FromArgb(196, 26, 33);
+        public static readonly Color BrandRedHover = Color.FromArgb(168, 20, 26);
+        public static readonly Color BrandRedSoft = Color.FromArgb(254, 242, 242);
+        public static readonly Color BrandRedBorder = Color.FromArgb(254, 202, 202);
+
+        public static readonly Color OkGreen = Color.FromArgb(21, 128, 61);
+        public static readonly Color OkGreenDot = Color.FromArgb(22, 163, 74);
+        public static readonly Color OkGreenHover = Color.FromArgb(17, 112, 53);
+        public static readonly Color OkGreenSoft = Color.FromArgb(236, 253, 243);
+        public static readonly Color OkGreenBarMuted = Color.FromArgb(167, 219, 191);
+
+        public static readonly Color WarnAmber = Color.FromArgb(194, 112, 8);
+        public static readonly Color WarnAmberHover = Color.FromArgb(168, 96, 6);
+        public static readonly Color WarnAmberSoft = Color.FromArgb(255, 247, 237);
+
+        public static readonly Color CalmDark = Color.FromArgb(31, 35, 41);
+        public static readonly Color CalmDarkHover = Color.FromArgb(51, 58, 68);
+        public static readonly Color CalmDarkPress = Color.FromArgb(20, 23, 28);
+
+        // 4-tier restrained typography scale (Microsoft YaHei UI)
+        public const string FontFamilyName = "Microsoft YaHei UI";
+        public const float SizeTitle = 12.0F;
+        public const float SizeMetric = 10.2F;
+        public const float SizeBody = 9.2F;
+        public const float SizeCaption = 8.4F;
+
+        public static Font CreateFont(float size, bool bold)
+        {
+            return new Font(FontFamilyName, size, bold ? FontStyle.Bold : FontStyle.Regular);
+        }
+
+        public static void StylePrimary(RoundedButton btn, Color fill, Color hover)
+        {
+            btn.FillColor = fill;
+            btn.HoverColor = hover;
+            btn.PressColor = hover;
+            btn.ForeColor = Color.White;
+            btn.HoverForeColor = Color.Empty;
+            btn.BorderColor = Color.Transparent;
+            btn.HoverBorderColor = Color.Empty;
+            btn.BorderWidth = 0f;
+            btn.DisabledFillColor = SurfaceDisabled;
+            btn.DisabledForeColor = InkDisabled;
+        }
+
+        public static void StyleSecondary(RoundedButton btn)
+        {
+            btn.FillColor = SurfaceSubtle;
+            btn.HoverColor = SurfaceHover;
+            btn.PressColor = SurfacePress;
+            btn.ForeColor = InkSecondary;
+            btn.HoverForeColor = InkPrimary;
+            btn.BorderColor = Color.Transparent;
+            btn.HoverBorderColor = Color.Empty;
+            btn.BorderWidth = 0f;
+            btn.DisabledFillColor = SurfaceDisabled;
+            btn.DisabledForeColor = InkDisabled;
+        }
+
+        public static void StyleGhost(RoundedButton btn)
+        {
+            btn.FillColor = Color.Transparent;
+            btn.HoverColor = SurfaceSubtle;
+            btn.PressColor = SurfaceHover;
+            btn.ForeColor = InkSecondary;
+            btn.HoverForeColor = InkPrimary;
+            btn.BorderColor = Color.Transparent;
+            btn.HoverBorderColor = Color.Empty;
+            btn.BorderWidth = 0f;
+            btn.DisabledFillColor = Color.Transparent;
+            btn.DisabledForeColor = InkDisabled;
+        }
+    }
+
+    internal enum UiIconKind
+    {
+        None,
+        Refresh,
+        Eye,
+        EyeOff,
+        Monitor,
+        Phone,
+        ChevronDown,
+        ChevronUp,
+        ChevronLeft,
+        ChevronRight,
+        ShieldCheck,
+        Pause,
+        Activity,
+        CheckCircle,
+        AlertCircle,
+        Copy,
+        Close
+    }
+
+    internal static class UiIcons
+    {
+        public static void Draw(Graphics g, UiIconKind kind, RectangleF box, Color color, float strokeWidth)
+        {
+            if (kind == UiIconKind.None || box.Width <= 1f || box.Height <= 1f) return;
+
+            float side = Math.Min(box.Width, box.Height);
+            float s = side / 16f;
+            float ox = box.X + (box.Width - side) / 2f;
+            float oy = box.Y + (box.Height - side) / 2f;
+            float sw = Math.Max(1.25f, strokeWidth);
+
+            Func<float, float, PointF> pt = delegate(float x, float y)
+            {
+                return new PointF(ox + x * s, oy + y * s);
+            };
+            Func<float, float, float, float, RectangleF> rc = delegate(float x, float y, float w, float h)
+            {
+                return new RectangleF(ox + x * s, oy + y * s, w * s, h * s);
+            };
+
+            using (Pen pen = new Pen(color, sw))
+            {
+                pen.StartCap = LineCap.Round;
+                pen.EndCap = LineCap.Round;
+                pen.LineJoin = LineJoin.Round;
+
+                switch (kind)
+                {
+                    case UiIconKind.Refresh:
+                        g.DrawArc(pen, rc(2.6f, 2.6f, 10.8f, 10.8f), 25f, 290f);
+                        g.DrawLines(pen, new PointF[] { pt(13.4f, 2.8f), pt(13.4f, 6.2f), pt(10.0f, 6.2f) });
+                        break;
+
+                    case UiIconKind.Eye:
+                        g.DrawBezier(pen, pt(1.6f, 8f), pt(4.2f, 3.4f), pt(11.8f, 3.4f), pt(14.4f, 8f));
+                        g.DrawBezier(pen, pt(1.6f, 8f), pt(4.2f, 12.6f), pt(11.8f, 12.6f), pt(14.4f, 8f));
+                        g.DrawEllipse(pen, rc(6.1f, 6.1f, 3.8f, 3.8f));
+                        break;
+
+                    case UiIconKind.EyeOff:
+                        g.DrawBezier(pen, pt(1.8f, 8f), pt(4.4f, 3.8f), pt(11.6f, 3.8f), pt(14.2f, 8f));
+                        g.DrawBezier(pen, pt(1.8f, 8f), pt(4.4f, 12.2f), pt(11.6f, 12.2f), pt(14.2f, 8f));
+                        g.DrawLine(pen, pt(2.6f, 2.6f), pt(13.4f, 13.4f));
+                        break;
+
+                    case UiIconKind.Monitor:
+                        using (GraphicsPath p = UiDraw.CreateRoundedRect(rc(1.8f, 2.4f, 12.4f, 8.2f), 1.6f * s))
+                            g.DrawPath(pen, p);
+                        g.DrawLine(pen, pt(8f, 10.7f), pt(8f, 13.4f));
+                        g.DrawLine(pen, pt(5.2f, 13.4f), pt(10.8f, 13.4f));
+                        break;
+
+                    case UiIconKind.Phone:
+                        using (GraphicsPath p = UiDraw.CreateRoundedRect(rc(4.2f, 1.8f, 7.6f, 12.4f), 1.7f * s))
+                            g.DrawPath(pen, p);
+                        g.DrawLine(pen, pt(6.9f, 11.7f), pt(9.1f, 11.7f));
+                        break;
+
+                    case UiIconKind.ChevronDown:
+                        g.DrawLines(pen, new PointF[] { pt(4.2f, 6.1f), pt(8f, 9.9f), pt(11.8f, 6.1f) });
+                        break;
+
+                    case UiIconKind.ChevronUp:
+                        g.DrawLines(pen, new PointF[] { pt(4.2f, 9.9f), pt(8f, 6.1f), pt(11.8f, 9.9f) });
+                        break;
+
+                    case UiIconKind.ChevronLeft:
+                        g.DrawLines(pen, new PointF[] { pt(9.8f, 4.2f), pt(6.0f, 8f), pt(9.8f, 11.8f) });
+                        break;
+
+                    case UiIconKind.ChevronRight:
+                        g.DrawLines(pen, new PointF[] { pt(6.2f, 4.2f), pt(10.0f, 8f), pt(6.2f, 11.8f) });
+                        break;
+
+                    case UiIconKind.ShieldCheck:
+                        using (GraphicsPath sp = new GraphicsPath())
+                        {
+                            sp.AddLine(pt(8f, 1.8f), pt(13.2f, 3.8f));
+                            sp.AddLine(pt(13.2f, 3.8f), pt(13.2f, 7.6f));
+                            sp.AddBezier(pt(13.2f, 7.6f), pt(13.2f, 11.1f), pt(10.8f, 13.0f), pt(8f, 14.2f));
+                            sp.AddBezier(pt(8f, 14.2f), pt(5.2f, 13.0f), pt(2.8f, 11.1f), pt(2.8f, 7.6f));
+                            sp.AddLine(pt(2.8f, 7.6f), pt(2.8f, 3.8f));
+                            sp.CloseFigure();
+                            g.DrawPath(pen, sp);
+                        }
+                        g.DrawLines(pen, new PointF[] { pt(5.7f, 8.1f), pt(7.3f, 9.7f), pt(10.5f, 6.4f) });
+                        break;
+
+                    case UiIconKind.Pause:
+                        using (GraphicsPath p1 = UiDraw.CreateRoundedRect(rc(4.3f, 3.1f, 2.5f, 9.8f), 0.8f * s))
+                        using (GraphicsPath p2 = UiDraw.CreateRoundedRect(rc(9.2f, 3.1f, 2.5f, 9.8f), 0.8f * s))
+                        {
+                            g.DrawPath(pen, p1);
+                            g.DrawPath(pen, p2);
+                        }
+                        break;
+
+                    case UiIconKind.Activity:
+                        g.DrawLines(pen, new PointF[]
+                        {
+                            pt(1.6f, 8.5f), pt(4.3f, 8.5f), pt(6.1f, 3.6f),
+                            pt(8.8f, 12.4f), pt(10.8f, 8.5f), pt(14.4f, 8.5f)
+                        });
+                        break;
+
+                    case UiIconKind.CheckCircle:
+                        g.DrawEllipse(pen, rc(2.0f, 2.0f, 12.0f, 12.0f));
+                        g.DrawLines(pen, new PointF[] { pt(5.3f, 8.1f), pt(7.2f, 10.0f), pt(10.8f, 6.2f) });
+                        break;
+
+                    case UiIconKind.AlertCircle:
+                        g.DrawEllipse(pen, rc(2.0f, 2.0f, 12.0f, 12.0f));
+                        g.DrawLine(pen, pt(8f, 4.9f), pt(8f, 8.5f));
+                        using (SolidBrush br = new SolidBrush(color))
+                        {
+                            float d = Math.Max(1.8f, 1.8f * s);
+                            g.FillEllipse(br, ox + 8f * s - d / 2f, oy + 11.1f * s - d / 2f, d, d);
+                        }
+                        break;
+
+                    case UiIconKind.Copy:
+                        using (GraphicsPath fp = UiDraw.CreateRoundedRect(rc(5.6f, 5.6f, 7.8f, 7.8f), 1.4f * s))
+                            g.DrawPath(pen, fp);
+                        g.DrawLines(pen, new PointF[]
+                        {
+                            pt(10.3f, 5.5f), pt(10.3f, 3.6f), pt(3.6f, 3.6f),
+                            pt(3.6f, 10.3f), pt(5.5f, 10.3f)
+                        });
+                        break;
+
+                    case UiIconKind.Close:
+                        g.DrawLine(pen, pt(4.2f, 4.2f), pt(11.8f, 11.8f));
+                        g.DrawLine(pen, pt(11.8f, 4.2f), pt(4.2f, 11.8f));
+                        break;
+                }
+            }
+        }
+    }
+
     internal static class UiDraw
     {
         public static GraphicsPath CreateRoundedRect(RectangleF rect, float radius)
@@ -40,8 +296,8 @@ namespace CampusNetGuard
             ResizeRedraw = true;
             CornerRadius = 10;
             FillColor = Color.White;
-            BorderColor = Color.FromArgb(228, 232, 238);
-            BorderWidth = 1f;
+            BorderColor = Color.Transparent;
+            BorderWidth = 0f;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);
             BackColor = Color.Transparent;
         }
@@ -100,22 +356,38 @@ namespace CampusNetGuard
         public Color HoverColor { get; set; }
         public Color PressColor { get; set; }
         public Color BorderColor { get; set; }
+        public Color HoverBorderColor { get; set; }
         public float BorderWidth { get; set; }
+        public Color HoverForeColor { get; set; }
+        public Color DisabledFillColor { get; set; }
+        public Color DisabledForeColor { get; set; }
+        public bool SoftShadow { get; set; }
+
         public bool ShowDot { get; set; }
         public Color DotColor { get; set; }
         public int DotSize { get; set; }
+
+        public UiIconKind Icon { get; set; }
+        public bool IconAfterText { get; set; }
+        public int IconSize { get; set; }
 
         public RoundedButton()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable | ControlStyles.SupportsTransparentBackColor, true);
             BackColor = Color.Transparent;
-            CornerRadius = 8;
+            CornerRadius = 7;
             FillColor = Color.White;
-            HoverColor = Color.FromArgb(245, 247, 250);
-            PressColor = Color.FromArgb(236, 239, 244);
+            HoverColor = UiTheme.SurfaceSubtle;
+            PressColor = UiTheme.SurfaceHover;
             BorderColor = Color.Transparent;
+            HoverBorderColor = Color.Empty;
             BorderWidth = 0f;
-            DotSize = 7;
+            HoverForeColor = Color.Empty;
+            DisabledFillColor = Color.Empty;
+            DisabledForeColor = UiTheme.InkDisabled;
+            DotSize = 6;
+            Icon = UiIconKind.None;
+            IconSize = 13;
             Cursor = Cursors.Hand;
         }
 
@@ -155,11 +427,31 @@ namespace CampusNetGuard
             e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
             Color fill = FillColor;
-            if (!Enabled) fill = Color.FromArgb(242, 244, 247);
+            if (!Enabled)
+            {
+                if (!DisabledFillColor.IsEmpty) fill = DisabledFillColor;
+                else fill = (FillColor == Color.Transparent) ? Color.Transparent : UiTheme.SurfaceDisabled;
+            }
             else if (_pressed) fill = PressColor;
             else if (_hover) fill = HoverColor;
 
-            RectangleF rect = new RectangleF(0.5f, 0.5f, Math.Max(1f, Width - 1.5f), Math.Max(1f, Height - 1.5f));
+            Color border = BorderColor;
+            if (Enabled && (_hover || _pressed) && !HoverBorderColor.IsEmpty)
+            {
+                border = HoverBorderColor;
+            }
+
+            RectangleF rect = new RectangleF(0.5f, 0.5f, Math.Max(1f, Width - 1.5f), Math.Max(1f, Height - (SoftShadow ? 2.5f : 1.5f)));
+            if (SoftShadow && Enabled && fill != Color.Transparent)
+            {
+                RectangleF sh = new RectangleF(rect.X, rect.Y + 1.0f, rect.Width, rect.Height);
+                using (GraphicsPath shPath = UiDraw.CreateRoundedRect(sh, CornerRadius))
+                using (SolidBrush shBr = new SolidBrush(Color.FromArgb(18, 15, 23, 42)))
+                {
+                    e.Graphics.FillPath(shBr, shPath);
+                }
+            }
+
             using (GraphicsPath path = UiDraw.CreateRoundedRect(rect, CornerRadius))
             {
                 if (fill != Color.Transparent)
@@ -169,21 +461,60 @@ namespace CampusNetGuard
                         e.Graphics.FillPath(br, path);
                     }
                 }
-                if (BorderWidth > 0f && BorderColor != Color.Transparent)
+                if (BorderWidth > 0f && border != Color.Transparent && !border.IsEmpty)
                 {
-                    using (Pen pen = new Pen(BorderColor, BorderWidth))
+                    using (Pen pen = new Pen(border, BorderWidth))
                     {
                         e.Graphics.DrawPath(pen, path);
                     }
                 }
             }
 
-            Color textCol = Enabled ? ForeColor : Color.FromArgb(160, 168, 178);
+            Color textCol = !Enabled
+                ? (DisabledForeColor.IsEmpty ? UiTheme.InkDisabled : DisabledForeColor)
+                : ((_hover || _pressed) && !HoverForeColor.IsEmpty ? HoverForeColor : ForeColor);
+
             string txt = Text ?? "";
-            TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+            TextFormatFlags measureFlags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+
+            if (Icon != UiIconKind.None)
+            {
+                float iconDim = Math.Max(10f, Math.Min(IconSize > 0 ? IconSize : 13, Height - 6));
+                float stroke = Math.Max(1.3f, iconDim / 9.2f);
+                if (string.IsNullOrEmpty(txt))
+                {
+                    RectangleF iconBox = new RectangleF((Width - iconDim) / 2f, (Height - iconDim) / 2f, iconDim, iconDim);
+                    UiIcons.Draw(e.Graphics, Icon, iconBox, textCol, stroke);
+                    return;
+                }
+
+                Size sz = TextRenderer.MeasureText(e.Graphics, txt, Font, new Size(Width, Height), measureFlags);
+                int gap = Math.Max(4, (int)Math.Round(iconDim * 0.36f));
+                int totalW = (int)Math.Round(iconDim) + gap + sz.Width;
+                int startX = Math.Max(4, (Width - totalW) / 2);
+                float iconY = (Height - iconDim) / 2f;
+
+                if (IconAfterText)
+                {
+                    Rectangle textRect = new Rectangle(startX, 0, sz.Width + 2, Height);
+                    TextRenderer.DrawText(e.Graphics, txt, Font, textRect, textCol, measureFlags);
+                    RectangleF iconBox = new RectangleF(startX + sz.Width + gap, iconY, iconDim, iconDim);
+                    UiIcons.Draw(e.Graphics, Icon, iconBox, textCol, stroke);
+                }
+                else
+                {
+                    RectangleF iconBox = new RectangleF(startX, iconY, iconDim, iconDim);
+                    UiIcons.Draw(e.Graphics, Icon, iconBox, textCol, stroke);
+                    int textX = startX + (int)Math.Round(iconDim) + gap;
+                    Rectangle textRect = new Rectangle(textX, 0, Math.Max(1, Width - textX - 2), Height);
+                    TextRenderer.DrawText(e.Graphics, txt, Font, textRect, textCol, measureFlags);
+                }
+                return;
+            }
+
             if (ShowDot)
             {
-                Size sz = TextRenderer.MeasureText(e.Graphics, txt, Font, new Size(Width, Height), flags);
+                Size sz = TextRenderer.MeasureText(e.Graphics, txt, Font, new Size(Width, Height), measureFlags);
                 int gap = Math.Max(4, DotSize / 2 + 2);
                 int totalW = DotSize + gap + sz.Width;
                 int startX = Math.Max(4, (Width - totalW) / 2);
@@ -193,11 +524,12 @@ namespace CampusNetGuard
                     e.Graphics.FillEllipse(dbr, startX, dotY, DotSize, DotSize);
                 }
                 Rectangle textRect = new Rectangle(startX + DotSize + gap, 0, Math.Max(1, Width - (startX + DotSize + gap)), Height);
-                TextRenderer.DrawText(e.Graphics, txt, Font, textRect, textCol, flags);
+                TextRenderer.DrawText(e.Graphics, txt, Font, textRect, textCol, measureFlags);
             }
             else
             {
-                TextRenderer.DrawText(e.Graphics, txt, Font, ClientRectangle, textCol, flags | TextFormatFlags.HorizontalCenter);
+                TextRenderer.DrawText(e.Graphics, txt, Font, ClientRectangle, textCol,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
             }
         }
 
@@ -254,8 +586,8 @@ namespace CampusNetGuard
 
     internal sealed class ToggleSwitch : Control
     {
-        private static readonly Color OnFill = Color.FromArgb(24, 148, 76);
-        private static readonly Color OnHover = Color.FromArgb(18, 128, 64);
+        private static readonly Color OnFill = UiTheme.OkGreenDot;
+        private static readonly Color OnHover = UiTheme.OkGreen;
         private static readonly Color OffFill = Color.FromArgb(203, 210, 220);
         private static readonly Color OffHover = Color.FromArgb(180, 189, 202);
 
@@ -316,7 +648,15 @@ namespace CampusNetGuard
 
         protected override void OnPaintBackground(PaintEventArgs e)
         {
-            Color bg = (Parent != null && Parent.BackColor != Color.Transparent) ? Parent.BackColor : Color.White;
+            Color bg = Color.White;
+            if (Parent is RoundedPanel)
+            {
+                bg = ((RoundedPanel)Parent).FillColor;
+            }
+            else if (Parent != null && Parent.BackColor != Color.Transparent)
+            {
+                bg = Parent.BackColor;
+            }
             using (SolidBrush br = new SolidBrush(bg))
             {
                 e.Graphics.FillRectangle(br, ClientRectangle);
@@ -345,7 +685,7 @@ namespace CampusNetGuard
             float knobX = _checked ? (trackRect.Right - pad - knobD) : (trackRect.X + pad);
             float knobY = trackRect.Y + pad;
 
-            using (SolidBrush shadowBr = new SolidBrush(Color.FromArgb(28, 0, 0, 0)))
+            using (SolidBrush shadowBr = new SolidBrush(Color.FromArgb(24, 0, 0, 0)))
             {
                 e.Graphics.FillEllipse(shadowBr, knobX, knobY + 0.8f, knobD, knobD);
             }
@@ -358,20 +698,23 @@ namespace CampusNetGuard
 
     internal sealed class DayPillButton : Control
     {
-        private static readonly Color ActiveFill = Color.FromArgb(253, 240, 241);
-        private static readonly Color ActiveBorder = Color.FromArgb(196, 26, 33);
-        private static readonly Color ActiveText = Color.FromArgb(196, 26, 33);
-        private static readonly Color IdleFill = Color.FromArgb(245, 246, 248);
-        private static readonly Color IdleHover = Color.FromArgb(236, 239, 244);
-        private static readonly Color IdleBorder = Color.FromArgb(228, 232, 238);
-        private static readonly Color IdleText = Color.FromArgb(75, 85, 99);
-        private static readonly Color DisFill = Color.FromArgb(248, 249, 251);
-        private static readonly Color DisActiveFill = Color.FromArgb(250, 238, 239);
-        private static readonly Color DisBorder = Color.FromArgb(236, 239, 243);
-        private static readonly Color DisText = Color.FromArgb(182, 189, 198);
+        private static readonly Color ActiveFill = UiTheme.BrandRedSoft;
+        private static readonly Color ActiveHover = Color.FromArgb(254, 226, 226);
+        private static readonly Color ActiveText = UiTheme.BrandRed;
+        private static readonly Color IdleFill = UiTheme.SurfaceSubtle;
+        private static readonly Color IdleHover = UiTheme.SurfaceHover;
+        private static readonly Color IdleText = UiTheme.InkSecondary;
+
+        private static readonly Color DimActiveFill = Color.FromArgb(234, 237, 242);
+        private static readonly Color DimActiveHover = Color.FromArgb(224, 228, 235);
+        private static readonly Color DimActiveText = UiTheme.InkSecondary;
+        private static readonly Color DimIdleFill = Color.FromArgb(247, 248, 250);
+        private static readonly Color DimIdleHover = Color.FromArgb(240, 242, 245);
+        private static readonly Color DimIdleText = UiTheme.InkMuted;
 
         private bool _checked = false;
         private bool _hover = false;
+        private bool _dimmed = false;
         public int CornerRadius { get; set; }
         public event EventHandler CheckedChanged;
 
@@ -385,6 +728,19 @@ namespace CampusNetGuard
                     _checked = value;
                     Invalidate();
                     if (CheckedChanged != null) CheckedChanged(this, EventArgs.Empty);
+                }
+            }
+        }
+
+        public bool Dimmed
+        {
+            get { return _dimmed; }
+            set
+            {
+                if (_dimmed != value)
+                {
+                    _dimmed = value;
+                    Invalidate();
                 }
             }
         }
@@ -440,38 +796,33 @@ namespace CampusNetGuard
             e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
             Color fill;
-            Color border;
             Color textCol;
             if (!Enabled)
             {
-                fill = _checked ? DisActiveFill : DisFill;
-                border = DisBorder;
-                textCol = _checked ? Color.FromArgb(208, 150, 154) : DisText;
+                fill = _checked ? DimActiveFill : DimIdleFill;
+                textCol = UiTheme.InkDisabled;
+            }
+            else if (_dimmed)
+            {
+                fill = _checked ? (_hover ? DimActiveHover : DimActiveFill) : (_hover ? DimIdleHover : DimIdleFill);
+                textCol = _checked ? DimActiveText : DimIdleText;
             }
             else if (_checked)
             {
-                fill = ActiveFill;
-                border = ActiveBorder;
+                fill = _hover ? ActiveHover : ActiveFill;
                 textCol = ActiveText;
             }
             else
             {
                 fill = _hover ? IdleHover : IdleFill;
-                border = IdleBorder;
                 textCol = IdleText;
             }
 
             RectangleF rect = new RectangleF(0.5f, 0.5f, Math.Max(1f, Width - 1.5f), Math.Max(1f, Height - 1.5f));
             using (GraphicsPath path = UiDraw.CreateRoundedRect(rect, CornerRadius))
+            using (SolidBrush br = new SolidBrush(fill))
             {
-                using (SolidBrush br = new SolidBrush(fill))
-                {
-                    e.Graphics.FillPath(br, path);
-                }
-                using (Pen pen = new Pen(border, 1f))
-                {
-                    e.Graphics.DrawPath(pen, path);
-                }
+                e.Graphics.FillPath(br, path);
             }
 
             TextFormatFlags flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
@@ -481,9 +832,10 @@ namespace CampusNetGuard
 
     internal sealed class StatusPill : Control
     {
-        private Color _dotColor = Color.FromArgb(110, 118, 129);
-        private Color _pillBg = Color.FromArgb(241, 243, 246);
-        private Color _textColor = Color.FromArgb(90, 98, 108);
+        private Color _dotColor = UiTheme.InkMuted;
+        private Color _pillBg = UiTheme.SurfaceSubtle;
+        private Color _textColor = UiTheme.InkSecondary;
+        private bool _showDot = false;
         private float _dpiScale = 1.0f;
 
         public StatusPill(float dpiScale)
@@ -491,7 +843,7 @@ namespace CampusNetGuard
             _dpiScale = dpiScale > 0 ? dpiScale : 1.0f;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             BackColor = Color.White;
-            Font = new Font("Microsoft YaHei UI", 8.6F, FontStyle.Bold);
+            Font = UiTheme.CreateFont(UiTheme.SizeCaption, true);
         }
 
         private int S(int px)
@@ -501,17 +853,35 @@ namespace CampusNetGuard
 
         public void SetState(string text, Color accent)
         {
-            Text = text ?? "";
-            _dotColor = accent;
-            _textColor = accent;
-            // 生成低饱和度柔和底色
-            int r = (int)Math.Round(accent.R * 0.12 + 255 * 0.88);
-            int g = (int)Math.Round(accent.G * 0.12 + 255 * 0.88);
-            int b = (int)Math.Round(accent.B * 0.12 + 255 * 0.88);
-            _pillBg = Color.FromArgb(Math.Min(255, r), Math.Min(255, g), Math.Min(255, b));
+            SetState(text, accent, accent == UiTheme.OkGreen || accent == UiTheme.OkGreenDot);
+        }
 
-            Size sz = TextRenderer.MeasureText(Text, Font);
-            int desiredW = S(10) + S(7) + S(6) + sz.Width + S(8);
+        public void SetState(string text, Color accent, bool showDot)
+        {
+            Text = text ?? "";
+            _showDot = showDot;
+            _dotColor = (accent == UiTheme.OkGreen) ? UiTheme.OkGreenDot : accent;
+            _textColor = accent;
+            if (accent == UiTheme.OkGreen || accent == UiTheme.OkGreenDot)
+            {
+                _pillBg = UiTheme.OkGreenSoft;
+            }
+            else if (accent == UiTheme.InkMuted || accent == UiTheme.InkSecondary)
+            {
+                _pillBg = UiTheme.SurfaceSubtle;
+            }
+            else
+            {
+                int r = (int)Math.Round(accent.R * 0.10 + 255 * 0.90);
+                int g = (int)Math.Round(accent.G * 0.10 + 255 * 0.90);
+                int b = (int)Math.Round(accent.B * 0.10 + 255 * 0.90);
+                _pillBg = Color.FromArgb(Math.Min(255, r), Math.Min(255, g), Math.Min(255, b));
+            }
+
+            Size sz = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+            int desiredW = _showDot
+                ? (S(10) + S(6) + S(6) + sz.Width + S(11))
+                : (S(10) + sz.Width + S(10));
             Width = Math.Max(S(72), Math.Min(S(260), desiredW));
             Invalidate();
         }
@@ -531,21 +901,24 @@ namespace CampusNetGuard
                 e.Graphics.FillPath(br, path);
             }
 
-            int dot = S(7);
-            int dotX = S(10);
-            int dotY = (Height - dot) / 2;
-            using (SolidBrush dbr = new SolidBrush(_dotColor))
+            TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
+            if (_showDot)
             {
-                e.Graphics.FillEllipse(dbr, dotX, dotY, dot, dot);
+                int dot = S(6);
+                int dotX = S(10);
+                int dotY = (Height - dot) / 2;
+                using (SolidBrush dbr = new SolidBrush(_dotColor))
+                {
+                    e.Graphics.FillEllipse(dbr, dotX, dotY, dot, dot);
+                }
+                Rectangle textRect = new Rectangle(dotX + dot + S(5), 0, Math.Max(1, Width - (dotX + dot + S(8))), Height);
+                TextRenderer.DrawText(e.Graphics, Text ?? "", Font, textRect, _textColor, flags);
             }
-            Rectangle textRect = new Rectangle(dotX + dot + S(5), 0, Math.Max(1, Width - (dotX + dot + S(8))), Height);
-            TextRenderer.DrawText(
-                e.Graphics,
-                Text ?? "",
-                Font,
-                textRect,
-                _textColor,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+            else
+            {
+                Rectangle textRect = new Rectangle(S(8), 0, Math.Max(1, Width - S(16)), Height);
+                TextRenderer.DrawText(e.Graphics, Text ?? "", Font, textRect, _textColor, flags | TextFormatFlags.HorizontalCenter);
+            }
         }
     }
 }

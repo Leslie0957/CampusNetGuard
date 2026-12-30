@@ -13,21 +13,15 @@ namespace CampusNetGuard
 {
     internal sealed class ConflictAlertForm : Form
     {
-        private static readonly Color WarnAmber = Color.FromArgb(212, 136, 6);
-        private static readonly Color WarnAmberHover = Color.FromArgb(186, 118, 4);
-        private static readonly Color FuseRed = Color.FromArgb(196, 26, 33);
-        private static readonly Color FuseRedHover = Color.FromArgb(168, 20, 26);
-        private static readonly Color BorderColor = Color.FromArgb(224, 228, 234);
-
         private readonly float _dpiScale;
         private readonly Action _onOpenMain;
-        private readonly Panel _topBar;
         private readonly Panel _badge;
         private readonly Label _lblTitle;
         private readonly Label _lblSub;
         private readonly Label _lblBody;
         private readonly RoundedButton _btnOk;
-        private Color _accentColor = WarnAmber;
+        private Color _accentColor = UiTheme.WarnAmber;
+        private Color _badgeBg = UiTheme.WarnAmberSoft;
 
         private int S(int px)
         {
@@ -40,84 +34,71 @@ namespace CampusNetGuard
             _onOpenMain = onOpenMain;
 
             AutoScaleMode = AutoScaleMode.None;
-            Font = new Font("Microsoft YaHei UI", 9.2F, FontStyle.Regular);
+            Font = UiTheme.CreateFont(UiTheme.SizeBody, false);
             BackColor = Color.White;
-            ForeColor = Color.FromArgb(36, 41, 47);
+            ForeColor = UiTheme.InkPrimary;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             TopMost = true;
             ShowInTaskbar = true;
-            ClientSize = new Size(S(426), S(226));
+            ClientSize = new Size(S(426), S(220));
             if (appIcon != null) Icon = appIcon;
 
-            _topBar = new Panel();
-            _topBar.Location = new Point(0, 0);
-            _topBar.Size = new Size(S(426), S(4));
-            _topBar.BackColor = WarnAmber;
-            Controls.Add(_topBar);
-
             _badge = new Panel();
-            _badge.Location = new Point(S(20), S(20));
+            _badge.Location = new Point(S(20), S(18));
             _badge.Size = new Size(S(36), S(36));
             _badge.Paint += delegate(object s, PaintEventArgs e)
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 e.Graphics.Clear(Color.White);
-                using (SolidBrush br = new SolidBrush(_accentColor))
+                using (SolidBrush br = new SolidBrush(_badgeBg))
                 {
                     e.Graphics.FillEllipse(br, 1, 1, _badge.Width - 3, _badge.Height - 3);
                 }
-                using (Font f = new Font("Microsoft YaHei UI", 13F, FontStyle.Bold))
-                using (SolidBrush tbr = new SolidBrush(Color.White))
-                using (StringFormat sf = new StringFormat())
-                {
-                    sf.Alignment = StringAlignment.Center;
-                    sf.LineAlignment = StringAlignment.Center;
-                    e.Graphics.DrawString("!", f, tbr, new RectangleF(0, 0, _badge.Width, _badge.Height), sf);
-                }
+                float pad = _badge.Width * 0.22f;
+                UiIcons.Draw(e.Graphics, UiIconKind.AlertCircle,
+                    new RectangleF(pad, pad, _badge.Width - pad * 2f, _badge.Height - pad * 2f),
+                    _accentColor, Math.Max(1.5f, 1.6f * _dpiScale));
             };
             Controls.Add(_badge);
 
             _lblTitle = new Label();
-            _lblTitle.Font = new Font("Microsoft YaHei UI", 10.8F, FontStyle.Bold);
-            _lblTitle.ForeColor = Color.FromArgb(28, 32, 38);
-            _lblTitle.Location = new Point(S(68), S(17));
-            _lblTitle.Size = new Size(S(338), S(24));
+            _lblTitle.Font = UiTheme.CreateFont(UiTheme.SizeTitle, true);
+            _lblTitle.ForeColor = UiTheme.InkPrimary;
+            _lblTitle.Location = new Point(S(66), S(14));
+            _lblTitle.Size = new Size(S(340), S(26));
             Controls.Add(_lblTitle);
 
             _lblSub = new Label();
-            _lblSub.Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
-            _lblSub.ForeColor = WarnAmber;
-            _lblSub.Location = new Point(S(68), S(43));
-            _lblSub.Size = new Size(S(338), S(20));
+            _lblSub.Font = UiTheme.CreateFont(UiTheme.SizeCaption, true);
+            _lblSub.ForeColor = UiTheme.WarnAmber;
+            _lblSub.Location = new Point(S(66), S(41));
+            _lblSub.Size = new Size(S(340), S(20));
             Controls.Add(_lblSub);
 
             _lblBody = new Label();
-            _lblBody.Font = new Font("Microsoft YaHei UI", 9.2F, FontStyle.Regular);
-            _lblBody.ForeColor = Color.FromArgb(75, 85, 99);
-            _lblBody.Location = new Point(S(20), S(76));
-            _lblBody.Size = new Size(S(386), S(86));
+            _lblBody.Font = UiTheme.CreateFont(UiTheme.SizeBody, false);
+            _lblBody.ForeColor = UiTheme.InkSecondary;
+            _lblBody.Location = new Point(S(20), S(74));
+            _lblBody.Size = new Size(S(386), S(82));
             Controls.Add(_lblBody);
 
             Panel divider = new Panel();
-            divider.BackColor = Color.FromArgb(238, 240, 244);
-            divider.Location = new Point(0, S(170));
+            divider.BackColor = UiTheme.Divider;
+            divider.Location = new Point(0, S(164));
             divider.Size = new Size(S(426), Math.Max(1, S(1)));
             Controls.Add(divider);
 
             RoundedButton btnOpen = new RoundedButton();
             btnOpen.Text = "打开主界面";
-            btnOpen.Location = new Point(S(200), S(182));
+            btnOpen.Font = UiTheme.CreateFont(UiTheme.SizeBody, false);
+            btnOpen.Location = new Point(S(200), S(176));
             btnOpen.Size = new Size(S(102), S(32));
-            btnOpen.CornerRadius = S(6);
-            btnOpen.FillColor = Color.FromArgb(245, 247, 250);
-            btnOpen.HoverColor = Color.FromArgb(236, 239, 244);
-            btnOpen.PressColor = Color.FromArgb(228, 232, 238);
-            btnOpen.BorderColor = BorderColor;
-            btnOpen.BorderWidth = 1f;
-            btnOpen.ForeColor = Color.FromArgb(46, 52, 60);
+            btnOpen.CornerRadius = S(7);
+            UiTheme.StyleSecondary(btnOpen);
             btnOpen.Click += delegate
             {
                 if (_onOpenMain != null) _onOpenMain();
@@ -127,14 +108,11 @@ namespace CampusNetGuard
 
             _btnOk = new RoundedButton();
             _btnOk.Text = "我知道了";
-            _btnOk.Location = new Point(S(312), S(182));
+            _btnOk.Location = new Point(S(312), S(176));
             _btnOk.Size = new Size(S(94), S(32));
-            _btnOk.CornerRadius = S(6);
-            _btnOk.FillColor = WarnAmber;
-            _btnOk.HoverColor = WarnAmberHover;
-            _btnOk.PressColor = WarnAmberHover;
-            _btnOk.ForeColor = Color.White;
-            _btnOk.Font = new Font("Microsoft YaHei UI", 9.2F, FontStyle.Bold);
+            _btnOk.CornerRadius = S(7);
+            _btnOk.Font = UiTheme.CreateFont(UiTheme.SizeBody, true);
+            UiTheme.StylePrimary(_btnOk, UiTheme.WarnAmber, UiTheme.WarnAmberHover);
             _btnOk.Click += delegate { Close(); };
             Controls.Add(_btnOk);
         }
@@ -148,32 +126,29 @@ namespace CampusNetGuard
 
             if (ev.ShouldFuse)
             {
-                _accentColor = FuseRed;
+                _accentColor = UiTheme.BrandRed;
+                _badgeBg = UiTheme.BrandRedSoft;
                 Text = "防冲突熔断 - 已停止自动登录";
                 _lblTitle.Text = "疑似设备冲突，已停止自动登录";
                 _lblSub.Text = string.Format("连续被挤下线 {0} / {1} 次，已触发熔断", ev.Count, ev.MaxCount);
                 _lblBody.Text = string.Format(
                     "登录后约 {0} 秒再次被挤下线（当前：{1}），已自动暂停守护。\r\n\r\n建议将其中一台切换为「{2}」后，再重新开启守护。",
                     ev.ElapsedSeconds, curName, altName);
-                _btnOk.FillColor = FuseRed;
-                _btnOk.HoverColor = FuseRedHover;
-                _btnOk.PressColor = FuseRedHover;
+                UiTheme.StylePrimary(_btnOk, UiTheme.BrandRed, UiTheme.BrandRedHover);
             }
             else
             {
-                _accentColor = WarnAmber;
+                _accentColor = UiTheme.WarnAmber;
+                _badgeBg = UiTheme.WarnAmberSoft;
                 Text = string.Format("疑似设备冲突（第 {0}/{1} 次）", ev.Count, ev.MaxCount);
                 _lblTitle.Text = string.Format("疑似设备冲突（第 {0} / {1} 次）", ev.Count, ev.MaxCount);
                 _lblSub.Text = string.Format("还剩 {0} 次将熔断并停止自动登录", ev.Remaining);
                 _lblBody.Text = string.Format(
                     "刚登录约 {0} 秒即被挤下线（当前：{1}），本次仍将尝试重登。\r\n\r\n若多台电脑同时上网，建议将其中一台切换为「{2}」。",
                     ev.ElapsedSeconds, curName, altName);
-                _btnOk.FillColor = WarnAmber;
-                _btnOk.HoverColor = WarnAmberHover;
-                _btnOk.PressColor = WarnAmberHover;
+                UiTheme.StylePrimary(_btnOk, UiTheme.WarnAmber, UiTheme.WarnAmberHover);
             }
 
-            _topBar.BackColor = _accentColor;
             _lblSub.ForeColor = _accentColor;
             _btnOk.Invalidate();
             _badge.Invalidate();
@@ -182,10 +157,6 @@ namespace CampusNetGuard
 
     internal sealed class StartGuardConfirmDialog : Form
     {
-        private static readonly Color BrandRed = Color.FromArgb(196, 26, 33);
-        private static readonly Color BrandRedHover = Color.FromArgb(168, 20, 26);
-        private static readonly Color BorderColor = Color.FromArgb(214, 220, 229);
-
         private readonly float _dpiScale;
         private readonly string _defaultDeviceType;
         public string SelectedDeviceType { get; private set; }
@@ -205,56 +176,46 @@ namespace CampusNetGuard
 
             AutoScaleMode = AutoScaleMode.None;
             Text = "确认上线方式";
-            Font = new Font("Microsoft YaHei UI", 9.2F, FontStyle.Regular);
+            Font = UiTheme.CreateFont(UiTheme.SizeBody, false);
             BackColor = Color.White;
-            ForeColor = Color.FromArgb(31, 35, 41);
+            ForeColor = UiTheme.InkPrimary;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             TopMost = true;
-            ClientSize = new Size(S(404), S(172));
+            ClientSize = new Size(S(412), S(168));
             if (appIcon != null) Icon = appIcon;
-
-            Panel topBar = new Panel();
-            topBar.Location = new Point(0, 0);
-            topBar.Size = new Size(S(404), S(4));
-            topBar.BackColor = BrandRed;
-            Controls.Add(topBar);
 
             Label lblTitle = new Label();
             lblTitle.Text = "确认以哪种设备上线并开启守护？";
-            lblTitle.Font = new Font("Microsoft YaHei UI", 10.6F, FontStyle.Bold);
-            lblTitle.ForeColor = Color.FromArgb(24, 28, 34);
-            lblTitle.Location = new Point(S(20), S(20));
-            lblTitle.Size = new Size(S(364), S(24));
+            lblTitle.Font = UiTheme.CreateFont(UiTheme.SizeTitle, true);
+            lblTitle.ForeColor = UiTheme.InkPrimary;
+            lblTitle.Location = new Point(S(20), S(18));
+            lblTitle.Size = new Size(S(372), S(26));
             Controls.Add(lblTitle);
 
             Label lblDesc = new Label();
             lblDesc.Text = "开启后会先刷新一次登录（网络短暂断开数秒）。";
-            lblDesc.Font = new Font("Microsoft YaHei UI", 9.0F, FontStyle.Regular);
-            lblDesc.ForeColor = Color.FromArgb(107, 114, 128);
-            lblDesc.Location = new Point(S(20), S(52));
-            lblDesc.Size = new Size(S(364), S(42));
+            lblDesc.Font = UiTheme.CreateFont(UiTheme.SizeBody, false);
+            lblDesc.ForeColor = UiTheme.InkSecondary;
+            lblDesc.Location = new Point(S(20), S(50));
+            lblDesc.Size = new Size(S(372), S(40));
             Controls.Add(lblDesc);
 
             Panel divider = new Panel();
-            divider.BackColor = Color.FromArgb(238, 240, 244);
-            divider.Location = new Point(0, S(112));
-            divider.Size = new Size(S(404), Math.Max(1, S(1)));
+            divider.BackColor = UiTheme.Divider;
+            divider.Location = new Point(0, S(106));
+            divider.Size = new Size(S(412), Math.Max(1, S(1)));
             Controls.Add(divider);
 
             RoundedButton btnCancel = new RoundedButton();
             btnCancel.Text = "取消";
-            btnCancel.Location = new Point(S(20), S(124));
-            btnCancel.Size = new Size(S(74), S(34));
+            btnCancel.Font = UiTheme.CreateFont(UiTheme.SizeBody, false);
+            btnCancel.Location = new Point(S(20), S(120));
+            btnCancel.Size = new Size(S(66), S(34));
             btnCancel.CornerRadius = S(7);
-            btnCancel.FillColor = Color.FromArgb(245, 246, 248);
-            btnCancel.HoverColor = Color.FromArgb(236, 239, 244);
-            btnCancel.PressColor = Color.FromArgb(228, 232, 238);
-            btnCancel.BorderColor = BorderColor;
-            btnCancel.BorderWidth = 1f;
-            btnCancel.ForeColor = Color.FromArgb(75, 85, 99);
+            UiTheme.StyleGhost(btnCancel);
             btnCancel.Click += delegate
             {
                 SelectedDeviceType = null;
@@ -263,39 +224,32 @@ namespace CampusNetGuard
             };
             Controls.Add(btnCancel);
 
-            RoundedButton btnPc = CreateChoiceButton("电脑端上线", isPc, S(150), S(124), S(112), S(34));
+            RoundedButton btnPc = CreateChoiceButton("电脑端上线", UiIconKind.Monitor, isPc, S(150), S(120), S(116), S(34));
             btnPc.Click += delegate { ConfirmChoice(DeviceProfile.PcId); };
             Controls.Add(btnPc);
 
-            RoundedButton btnMobile = CreateChoiceButton("手机端上线", !isPc, S(272), S(124), S(112), S(34));
+            RoundedButton btnMobile = CreateChoiceButton("手机端上线", UiIconKind.Phone, !isPc, S(276), S(120), S(116), S(34));
             btnMobile.Click += delegate { ConfirmChoice(DeviceProfile.MobileId); };
             Controls.Add(btnMobile);
         }
 
-        private RoundedButton CreateChoiceButton(string text, bool primary, int x, int y, int w, int h)
+        private RoundedButton CreateChoiceButton(string text, UiIconKind icon, bool primary, int x, int y, int w, int h)
         {
             RoundedButton btn = new RoundedButton();
             btn.Text = text;
+            btn.Icon = icon;
+            btn.IconSize = S(13);
             btn.Location = new Point(x, y);
             btn.Size = new Size(w, h);
             btn.CornerRadius = S(7);
+            btn.Font = UiTheme.CreateFont(UiTheme.SizeBody, primary);
             if (primary)
             {
-                btn.FillColor = BrandRed;
-                btn.HoverColor = BrandRedHover;
-                btn.PressColor = BrandRedHover;
-                btn.ForeColor = Color.White;
-                btn.Font = new Font("Microsoft YaHei UI", 9.2F, FontStyle.Bold);
+                UiTheme.StylePrimary(btn, UiTheme.BrandRed, UiTheme.BrandRedHover);
             }
             else
             {
-                btn.FillColor = Color.White;
-                btn.HoverColor = Color.FromArgb(247, 248, 250);
-                btn.PressColor = Color.FromArgb(238, 240, 244);
-                btn.BorderColor = BorderColor;
-                btn.BorderWidth = 1f;
-                btn.ForeColor = Color.FromArgb(46, 52, 60);
-                btn.Font = new Font("Microsoft YaHei UI", 9.2F, FontStyle.Regular);
+                UiTheme.StyleSecondary(btn);
             }
             return btn;
         }
@@ -327,10 +281,6 @@ namespace CampusNetGuard
 
     internal sealed class UpdateAvailableDialog : Form
     {
-        private static readonly Color BrandRed = Color.FromArgb(196, 26, 33);
-        private static readonly Color BrandRedHover = Color.FromArgb(168, 20, 26);
-        private static readonly Color BorderColor = Color.FromArgb(214, 220, 229);
-
         private readonly float _dpiScale;
         private UpdateCheckResult _info;
         private readonly UpdateChecker _checker;
@@ -340,7 +290,7 @@ namespace CampusNetGuard
         public bool NeedsRetry { get; private set; }
         private readonly Action _onBeginSelfRestart;
         private readonly TextBox _txtNotes;
-        private readonly Label _lblToggleDetail;
+        private readonly RoundedButton _btnToggleDetail;
         private string _briefNotes;
         private string _detailNotes;
         private readonly Panel _progressPanel;
@@ -374,94 +324,93 @@ namespace CampusNetGuard
 
             AutoScaleMode = AutoScaleMode.None;
             Text = "软件更新";
-            Font = new Font("Microsoft YaHei UI", 9.2F, FontStyle.Regular);
+            Font = UiTheme.CreateFont(UiTheme.SizeBody, false);
             BackColor = Color.White;
-            ForeColor = Color.FromArgb(31, 35, 41);
+            ForeColor = UiTheme.InkPrimary;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             TopMost = true;
-            ClientSize = new Size(S(440), S(254));
+            ClientSize = new Size(S(444), S(254));
             if (appIcon != null) Icon = appIcon;
 
-            Panel topBar = new Panel();
-            topBar.Location = new Point(0, 0);
-            topBar.Size = new Size(S(440), S(4));
-            topBar.BackColor = BrandRed;
-            Controls.Add(topBar);
-
             _title = new Label();
-            _title.Font = new Font("Microsoft YaHei UI", 11F, FontStyle.Bold);
-            _title.ForeColor = Color.FromArgb(24, 28, 34);
-            _title.Location = new Point(S(20), S(18));
-            _title.Size = new Size(S(400), S(24));
+            _title.Font = UiTheme.CreateFont(UiTheme.SizeTitle, true);
+            _title.ForeColor = UiTheme.InkPrimary;
+            _title.Location = new Point(S(20), S(16));
+            _title.Size = new Size(S(404), S(26));
             Controls.Add(_title);
 
             _subtitle = new Label();
-            _subtitle.Font = new Font("Microsoft YaHei UI", 8.8F, FontStyle.Regular);
-            _subtitle.ForeColor = Color.FromArgb(107, 114, 128);
+            _subtitle.Font = UiTheme.CreateFont(UiTheme.SizeCaption, false);
+            _subtitle.ForeColor = UiTheme.InkMuted;
             _subtitle.Location = new Point(S(20), S(44));
-            _subtitle.Size = new Size(S(290), S(20));
+            _subtitle.Size = new Size(S(290), S(22));
+            _subtitle.TextAlign = ContentAlignment.MiddleLeft;
             Controls.Add(_subtitle);
 
-            _lblToggleDetail = new Label();
-            _lblToggleDetail.Text = "详细说明 ▸";
-            _lblToggleDetail.Font = new Font("Microsoft YaHei UI", 8.4F, FontStyle.Regular);
-            _lblToggleDetail.ForeColor = Color.FromArgb(120, 128, 140);
-            _lblToggleDetail.Location = new Point(S(328), S(44));
-            _lblToggleDetail.Size = new Size(S(92), S(20));
-            _lblToggleDetail.TextAlign = ContentAlignment.MiddleRight;
-            _lblToggleDetail.Cursor = Cursors.Hand;
-            _lblToggleDetail.MouseEnter += delegate { _lblToggleDetail.ForeColor = BrandRed; };
-            _lblToggleDetail.MouseLeave += delegate { _lblToggleDetail.ForeColor = Color.FromArgb(120, 128, 140); };
-            _lblToggleDetail.Click += delegate
+            _btnToggleDetail = new RoundedButton();
+            _btnToggleDetail.Text = "详细说明";
+            _btnToggleDetail.Font = UiTheme.CreateFont(UiTheme.SizeCaption, false);
+            _btnToggleDetail.Location = new Point(S(338), S(42));
+            _btnToggleDetail.Size = new Size(S(86), S(24));
+            _btnToggleDetail.CornerRadius = S(6);
+            UiTheme.StyleGhost(_btnToggleDetail);
+            _btnToggleDetail.Icon = UiIconKind.ChevronRight;
+            _btnToggleDetail.IconAfterText = true;
+            _btnToggleDetail.IconSize = S(13);
+            _btnToggleDetail.Click += delegate
             {
                 _showingDetail = !_showingDetail;
-                ApplyNotesText(_showingDetail ? _detailNotes : _briefNotes, _showingDetail);
-                _lblToggleDetail.Text = _showingDetail ? "返回简要 ▾" : "详细说明 ▸";
+                ApplyNotesText(_showingDetail ? _detailNotes : _briefNotes);
+                _btnToggleDetail.Text = _showingDetail ? "返回简要" : "详细说明";
+                _btnToggleDetail.Icon = _showingDetail ? UiIconKind.ChevronDown : UiIconKind.ChevronRight;
+                _btnToggleDetail.Invalidate();
             };
-            Controls.Add(_lblToggleDetail);
+            Controls.Add(_btnToggleDetail);
 
             RoundedPanel noteBox = new RoundedPanel();
-            noteBox.Location = new Point(S(20), S(70));
-            noteBox.Size = new Size(S(400), S(116));
-            noteBox.CornerRadius = S(7);
-            noteBox.FillColor = Color.FromArgb(248, 249, 251);
-            noteBox.BorderColor = Color.FromArgb(232, 235, 240);
-            noteBox.BorderWidth = 1f;
+            noteBox.Location = new Point(S(20), S(72));
+            noteBox.Size = new Size(S(404), S(116));
+            noteBox.CornerRadius = S(8);
+            noteBox.FillColor = UiTheme.SurfaceRaised;
+            noteBox.BorderColor = Color.Transparent;
+            noteBox.BorderWidth = 0f;
             Controls.Add(noteBox);
 
+            // Always reserve vertical scrollbar space so toggling brief/detail never shifts text width.
             _txtNotes = new TextBox();
             _txtNotes.Multiline = true;
             _txtNotes.ReadOnly = true;
+            _txtNotes.ScrollBars = ScrollBars.Vertical;
             _txtNotes.BorderStyle = BorderStyle.None;
             _txtNotes.BackColor = noteBox.FillColor;
-            _txtNotes.ForeColor = Color.FromArgb(55, 65, 81);
-            _txtNotes.Font = new Font("Microsoft YaHei UI", 8.8F);
+            _txtNotes.ForeColor = UiTheme.InkSecondary;
+            _txtNotes.Font = UiTheme.CreateFont(UiTheme.SizeCaption, false);
             _txtNotes.Location = new Point(S(12), S(10));
-            _txtNotes.Size = new Size(S(376), S(96));
+            _txtNotes.Size = new Size(S(382), S(96));
             noteBox.Controls.Add(_txtNotes);
 
             _progressPanel = new Panel();
-            _progressPanel.Location = new Point(S(20), S(194));
-            _progressPanel.Size = new Size(S(400), S(32));
+            _progressPanel.Location = new Point(S(20), S(196));
+            _progressPanel.Size = new Size(S(404), S(32));
             _progressPanel.BackColor = Color.White;
             _progressPanel.Visible = false;
             Controls.Add(_progressPanel);
 
             _lblProgress = new Label();
             _lblProgress.Text = "";
-            _lblProgress.Font = new Font("Microsoft YaHei UI", 8.4F, FontStyle.Regular);
-            _lblProgress.ForeColor = Color.FromArgb(75, 85, 99);
+            _lblProgress.Font = UiTheme.CreateFont(UiTheme.SizeCaption, false);
+            _lblProgress.ForeColor = UiTheme.InkSecondary;
             _lblProgress.Location = new Point(0, 0);
-            _lblProgress.Size = new Size(S(400), S(18));
+            _lblProgress.Size = new Size(S(404), S(18));
             _lblProgress.AutoEllipsis = true;
             _progressPanel.Controls.Add(_lblProgress);
 
             _progressTrack = new Panel();
             _progressTrack.Location = new Point(0, S(21));
-            _progressTrack.Size = new Size(S(400), S(8));
+            _progressTrack.Size = new Size(S(404), S(7));
             _progressTrack.BackColor = Color.White;
             _progressTrack.Paint += delegate(object s, PaintEventArgs e)
             {
@@ -469,7 +418,7 @@ namespace CampusNetGuard
                 RectangleF fullRect = new RectangleF(0.5f, 0.5f, Math.Max(1f, _progressTrack.Width - 1.5f), Math.Max(1f, _progressTrack.Height - 1.5f));
                 float r = Math.Max(2f, fullRect.Height / 2f);
                 using (GraphicsPath bgPath = UiDraw.CreateRoundedRect(fullRect, r))
-                using (SolidBrush bgBr = new SolidBrush(Color.FromArgb(236, 239, 244)))
+                using (SolidBrush bgBr = new SolidBrush(UiTheme.SurfaceTrack))
                 {
                     e.Graphics.FillPath(bgBr, bgPath);
                 }
@@ -479,7 +428,7 @@ namespace CampusNetGuard
                     if (fillW > fullRect.Width) fillW = fullRect.Width;
                     RectangleF fillRect = new RectangleF(fullRect.X, fullRect.Y, fillW, fullRect.Height);
                     using (GraphicsPath fgPath = UiDraw.CreateRoundedRect(fillRect, r))
-                    using (SolidBrush fgBr = new SolidBrush(BrandRed))
+                    using (SolidBrush fgBr = new SolidBrush(UiTheme.BrandRed))
                     {
                         e.Graphics.FillPath(fgBr, fgPath);
                     }
@@ -488,28 +437,24 @@ namespace CampusNetGuard
             _progressPanel.Controls.Add(_progressTrack);
 
             _divider = new Panel();
-            _divider.BackColor = Color.FromArgb(238, 240, 244);
+            _divider.BackColor = UiTheme.Divider;
             _divider.Location = new Point(0, S(198));
-            _divider.Size = new Size(S(440), Math.Max(1, S(1)));
+            _divider.Size = new Size(S(444), Math.Max(1, S(1)));
             Controls.Add(_divider);
 
             _btnLater = new RoundedButton();
             _btnLater.Text = "稍后再说";
+            _btnLater.Font = UiTheme.CreateFont(UiTheme.SizeBody, false);
             _btnLater.Location = new Point(S(20), S(210));
-            _btnLater.Size = new Size(S(88), S(32));
+            _btnLater.Size = new Size(S(84), S(32));
             _btnLater.CornerRadius = S(7);
-            _btnLater.FillColor = Color.FromArgb(245, 246, 248);
-            _btnLater.HoverColor = Color.FromArgb(236, 239, 244);
-            _btnLater.PressColor = Color.FromArgb(228, 232, 238);
-            _btnLater.BorderColor = BorderColor;
-            _btnLater.BorderWidth = 1f;
-            _btnLater.ForeColor = Color.FromArgb(75, 85, 99);
+            UiTheme.StyleGhost(_btnLater);
             _btnLater.Click += delegate
             {
                 if (_isUpdating)
                 {
                     _stop.Cancel();
-                    SetProgressState(_progressPercent, "正在取消更新...", Color.FromArgb(107, 114, 128));
+                    SetProgressState(_progressPercent, "正在取消更新...", UiTheme.InkMuted);
                     return;
                 }
                 Close();
@@ -518,15 +463,13 @@ namespace CampusNetGuard
 
             _copy = new RoundedButton();
             _copy.Text = "复制诊断";
-            _copy.Location = new Point(S(118), S(210));
-            _copy.Size = new Size(S(86), S(32));
+            _copy.Font = UiTheme.CreateFont(UiTheme.SizeBody, false);
+            _copy.Location = new Point(S(112), S(210));
+            _copy.Size = new Size(S(92), S(32));
             _copy.CornerRadius = S(7);
-            _copy.FillColor = Color.White;
-            _copy.HoverColor = _btnLater.HoverColor;
-            _copy.PressColor = _btnLater.PressColor;
-            _copy.BorderColor = BorderColor;
-            _copy.BorderWidth = 1f;
-            _copy.ForeColor = _btnLater.ForeColor;
+            UiTheme.StyleSecondary(_copy);
+            _copy.Icon = UiIconKind.Copy;
+            _copy.IconSize = S(13);
             _copy.Visible = false;
             _copy.Click += delegate
             {
@@ -537,15 +480,11 @@ namespace CampusNetGuard
 
             _btnPage = new RoundedButton();
             _btnPage.Text = "查看发布页";
+            _btnPage.Font = UiTheme.CreateFont(UiTheme.SizeBody, false);
             _btnPage.Location = new Point(S(214), S(210));
             _btnPage.Size = new Size(S(98), S(32));
             _btnPage.CornerRadius = S(7);
-            _btnPage.FillColor = Color.White;
-            _btnPage.HoverColor = Color.FromArgb(247, 248, 250);
-            _btnPage.PressColor = Color.FromArgb(238, 240, 244);
-            _btnPage.BorderColor = BorderColor;
-            _btnPage.BorderWidth = 1f;
-            _btnPage.ForeColor = Color.FromArgb(46, 52, 60);
+            UiTheme.StyleSecondary(_btnPage);
             _btnPage.Click += delegate
             {
                 OpenSafeUrl(_info.HasUpdate ? _info.Release.Page : AppMeta.ReleasesPageUrl);
@@ -555,13 +494,10 @@ namespace CampusNetGuard
 
             _btnAction = new RoundedButton();
             _btnAction.Location = new Point(S(322), S(210));
-            _btnAction.Size = new Size(S(98), S(32));
+            _btnAction.Size = new Size(S(102), S(32));
             _btnAction.CornerRadius = S(7);
-            _btnAction.FillColor = BrandRed;
-            _btnAction.HoverColor = BrandRedHover;
-            _btnAction.PressColor = BrandRedHover;
-            _btnAction.ForeColor = Color.White;
-            _btnAction.Font = new Font("Microsoft YaHei UI", 9.2F, FontStyle.Bold);
+            _btnAction.Font = UiTheme.CreateFont(UiTheme.SizeBody, true);
+            UiTheme.StylePrimary(_btnAction, UiTheme.BrandRed, UiTheme.BrandRedHover);
             _btnAction.Click += delegate { StartInAppUpdate(); };
             Controls.Add(_btnAction);
             DisplayResult(info);
@@ -573,13 +509,10 @@ namespace CampusNetGuard
             };
         }
 
-        private void ApplyNotesText(string text, bool forceScrollBar)
+        private void ApplyNotesText(string text)
         {
             if (_txtNotes == null) return;
-            string safe = text ?? "";
-            int lineCount = safe.Split('\n').Length;
-            _txtNotes.ScrollBars = (forceScrollBar || lineCount > 5) ? ScrollBars.Vertical : ScrollBars.None;
-            _txtNotes.Text = safe;
+            _txtNotes.Text = text ?? "";
             _txtNotes.SelectionStart = 0;
             _txtNotes.SelectionLength = 0;
         }
@@ -613,13 +546,15 @@ namespace CampusNetGuard
             _showingDetail = false;
             _title.Text = result.HasUpdate ? "发现新版本 v" + result.LatestVersion : "检查更新";
             _subtitle.Text = "当前 v" + AppMeta.CurrentVersion +
-                (result.HasUpdate ? "  →  目标 v" + result.LatestVersion : "");
+                (result.HasUpdate ? "  ->  目标 v" + result.LatestVersion : "");
             if (result.HasUpdate)
                 ParseReleaseNotes(result.Release.Notes, out _briefNotes, out _detailNotes);
             else _briefNotes = _detailNotes = result.Message;
-            _lblToggleDetail.Text = "详细说明 ▸";
-            _lblToggleDetail.Visible = _briefNotes != _detailNotes;
-            ApplyNotesText(_briefNotes, false);
+            _btnToggleDetail.Text = "详细说明";
+            _btnToggleDetail.Icon = UiIconKind.ChevronRight;
+            _btnToggleDetail.Visible = _briefNotes != _detailNotes;
+            _btnToggleDetail.Invalidate();
+            ApplyNotesText(_briefNotes);
             NeedsRetry = !result.HasUpdate;
             _copy.Visible = NeedsRetry;
             _copy.Text = "复制诊断";
@@ -632,7 +567,7 @@ namespace CampusNetGuard
             _copy.Visible = true;
             _copy.Text = "复制诊断";
             _btnAction.Text = "重试更新";
-            SetProgressState(0, message, BrandRed);
+            SetProgressState(0, message, UiTheme.BrandRed);
         }
 
         public bool CancelBeforeExit()
@@ -652,7 +587,7 @@ namespace CampusNetGuard
             _btnAction.Enabled = _btnPage.Enabled = _copy.Visible = false;
             _btnAction.Text = "更新中...";
             _btnLater.Text = "取消更新";
-            var gray = Color.FromArgb(75, 85, 99);
+            var gray = UiTheme.InkSecondary;
             string path = null;
             try
             {
@@ -904,7 +839,7 @@ namespace CampusNetGuard
                 if (_isUpdating)
                 {
                     _stop.Cancel();
-                    SetProgressState(_progressPercent, "正在取消更新...", Color.FromArgb(107, 114, 128));
+                    SetProgressState(_progressPercent, "正在取消更新...", UiTheme.InkMuted);
                 }
                 else
                 {
@@ -918,17 +853,13 @@ namespace CampusNetGuard
 
     internal sealed class ReconnectNoticeForm : Form
     {
-        private static readonly Color OkGreen = Color.FromArgb(24, 148, 76);
-        private static readonly Color OkGreenHover = Color.FromArgb(18, 124, 62);
-        private static readonly Color BorderColor = Color.FromArgb(214, 220, 229);
-
         private readonly float _dpiScale;
         private readonly Action _onOpenMain;
         private readonly Action<bool> _onQuietChanged;
         private readonly Label _lblSub;
         private readonly Label _lblTimeVal;
         private readonly Label _lblNextVal;
-        private readonly CheckBox _chkNoPopup;
+        private readonly ToggleSwitch _chkNoPopup;
 
         private Icon _iconGreen;
         private Icon _iconDim;
@@ -966,121 +897,106 @@ namespace CampusNetGuard
 
             AutoScaleMode = AutoScaleMode.None;
             Text = "校园网重连成功";
-            Font = new Font("Microsoft YaHei UI", 9.2F, FontStyle.Regular);
+            Font = UiTheme.CreateFont(UiTheme.SizeBody, false);
             BackColor = Color.White;
-            ForeColor = Color.FromArgb(31, 35, 41);
+            ForeColor = UiTheme.InkPrimary;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = true;
             StartPosition = FormStartPosition.CenterScreen;
             ShowInTaskbar = true;
-            ClientSize = new Size(S(436), S(226));
+            ClientSize = new Size(S(436), S(222));
             if (_iconGreen != null) Icon = _iconGreen;
 
-            Panel topBar = new Panel();
-            topBar.Location = new Point(0, 0);
-            topBar.Size = new Size(S(436), S(4));
-            topBar.BackColor = OkGreen;
-            Controls.Add(topBar);
-
             Panel badge = new Panel();
-            badge.Location = new Point(S(20), S(18));
+            badge.Location = new Point(S(20), S(16));
             badge.Size = new Size(S(36), S(36));
             badge.Paint += delegate(object s, PaintEventArgs e)
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                e.Graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 e.Graphics.Clear(Color.White);
-                using (SolidBrush br = new SolidBrush(OkGreen))
+                using (SolidBrush br = new SolidBrush(UiTheme.OkGreenSoft))
                 {
                     e.Graphics.FillEllipse(br, 1, 1, badge.Width - 3, badge.Height - 3);
                 }
-                using (Pen pen = new Pen(Color.White, Math.Max(2f, 2.2f * _dpiScale)))
-                {
-                    pen.StartCap = LineCap.Round;
-                    pen.EndCap = LineCap.Round;
-                    pen.LineJoin = LineJoin.Round;
-                    float w = badge.Width;
-                    float h = badge.Height;
-                    e.Graphics.DrawLines(pen, new PointF[]
-                    {
-                        new PointF(w * 0.28f, h * 0.52f),
-                        new PointF(w * 0.44f, h * 0.67f),
-                        new PointF(w * 0.73f, h * 0.34f)
-                    });
-                }
+                float pad = badge.Width * 0.22f;
+                UiIcons.Draw(e.Graphics, UiIconKind.CheckCircle,
+                    new RectangleF(pad, pad, badge.Width - pad * 2f, badge.Height - pad * 2f),
+                    UiTheme.OkGreen, Math.Max(1.5f, 1.6f * _dpiScale));
             };
             Controls.Add(badge);
 
             Label lblTitle = new Label();
             lblTitle.Text = "校园网已重新连接";
-            lblTitle.Font = new Font("Microsoft YaHei UI", 10.8F, FontStyle.Bold);
-            lblTitle.ForeColor = Color.FromArgb(24, 28, 34);
-            lblTitle.Location = new Point(S(68), S(16));
-            lblTitle.Size = new Size(S(348), S(24));
+            lblTitle.Font = UiTheme.CreateFont(UiTheme.SizeTitle, true);
+            lblTitle.ForeColor = UiTheme.InkPrimary;
+            lblTitle.Location = new Point(S(66), S(14));
+            lblTitle.Size = new Size(S(350), S(24));
             Controls.Add(lblTitle);
 
             _lblSub = new Label();
-            _lblSub.Font = new Font("Microsoft YaHei UI", 8.8F, FontStyle.Bold);
-            _lblSub.ForeColor = OkGreen;
-            _lblSub.Location = new Point(S(68), S(40));
-            _lblSub.Size = new Size(S(348), S(20));
+            _lblSub.Font = UiTheme.CreateFont(UiTheme.SizeCaption, true);
+            _lblSub.ForeColor = UiTheme.OkGreen;
+            _lblSub.Location = new Point(S(66), S(39));
+            _lblSub.Size = new Size(S(350), S(20));
             Controls.Add(_lblSub);
 
             RoundedPanel infoCard = new RoundedPanel();
-            infoCard.Location = new Point(S(20), S(70));
+            infoCard.Location = new Point(S(20), S(68));
             infoCard.Size = new Size(S(396), S(86));
             infoCard.CornerRadius = S(8);
-            infoCard.FillColor = Color.FromArgb(246, 250, 248);
-            infoCard.BorderColor = Color.FromArgb(220, 236, 226);
-            infoCard.BorderWidth = 1f;
+            infoCard.FillColor = UiTheme.SurfaceRaised;
+            infoCard.BorderColor = Color.Transparent;
+            infoCard.BorderWidth = 0f;
             Controls.Add(infoCard);
 
             Label lblTimeKey = new Label();
             lblTimeKey.Text = "重连时间";
-            lblTimeKey.ForeColor = Color.FromArgb(107, 114, 128);
-            lblTimeKey.Font = new Font("Microsoft YaHei UI", 8.8F, FontStyle.Regular);
+            lblTimeKey.ForeColor = UiTheme.InkMuted;
+            lblTimeKey.Font = UiTheme.CreateFont(UiTheme.SizeCaption, false);
             lblTimeKey.Location = new Point(S(14), S(13));
-            lblTimeKey.Size = new Size(S(68), S(22));
+            lblTimeKey.Size = new Size(S(66), S(22));
             lblTimeKey.BackColor = infoCard.FillColor;
             infoCard.Controls.Add(lblTimeKey);
 
             _lblTimeVal = new Label();
-            _lblTimeVal.ForeColor = Color.FromArgb(31, 35, 41);
-            _lblTimeVal.Font = new Font("Microsoft YaHei UI", 9.0F, FontStyle.Bold);
-            _lblTimeVal.Location = new Point(S(84), S(13));
-            _lblTimeVal.Size = new Size(S(298), S(22));
+            _lblTimeVal.ForeColor = UiTheme.InkPrimary;
+            _lblTimeVal.Font = UiTheme.CreateFont(UiTheme.SizeBody, true);
+            _lblTimeVal.Location = new Point(S(82), S(12));
+            _lblTimeVal.Size = new Size(S(300), S(22));
             _lblTimeVal.BackColor = infoCard.FillColor;
             infoCard.Controls.Add(_lblTimeVal);
 
             Label lblNextKey = new Label();
             lblNextKey.Text = "预计下次";
-            lblNextKey.ForeColor = Color.FromArgb(107, 114, 128);
-            lblNextKey.Font = new Font("Microsoft YaHei UI", 8.8F, FontStyle.Regular);
-            lblNextKey.Location = new Point(S(14), S(44));
-            lblNextKey.Size = new Size(S(68), S(32));
+            lblNextKey.ForeColor = UiTheme.InkMuted;
+            lblNextKey.Font = UiTheme.CreateFont(UiTheme.SizeCaption, false);
+            lblNextKey.Location = new Point(S(14), S(43));
+            lblNextKey.Size = new Size(S(66), S(32));
             lblNextKey.BackColor = infoCard.FillColor;
             infoCard.Controls.Add(lblNextKey);
 
             _lblNextVal = new Label();
-            _lblNextVal.ForeColor = Color.FromArgb(55, 65, 81);
-            _lblNextVal.Font = new Font("Microsoft YaHei UI", 8.8F, FontStyle.Regular);
-            _lblNextVal.Location = new Point(S(84), S(44));
-            _lblNextVal.Size = new Size(S(298), S(34));
+            _lblNextVal.ForeColor = UiTheme.InkSecondary;
+            _lblNextVal.Font = UiTheme.CreateFont(UiTheme.SizeCaption, false);
+            _lblNextVal.Location = new Point(S(82), S(43));
+            _lblNextVal.Size = new Size(S(300), S(34));
             _lblNextVal.BackColor = infoCard.FillColor;
             infoCard.Controls.Add(_lblNextVal);
 
             Panel divider = new Panel();
-            divider.BackColor = Color.FromArgb(238, 240, 244);
-            divider.Location = new Point(0, S(168));
+            divider.BackColor = UiTheme.Divider;
+            divider.Location = new Point(0, S(166));
             divider.Size = new Size(S(436), Math.Max(1, S(1)));
             Controls.Add(divider);
 
-            _chkNoPopup = new CheckBox();
-            _chkNoPopup.Text = "不再弹出此框";
-            _chkNoPopup.Font = new Font("Microsoft YaHei UI", 8.6F, FontStyle.Regular);
-            _chkNoPopup.ForeColor = Color.FromArgb(107, 114, 128);
-            _chkNoPopup.AutoSize = true;
-            _chkNoPopup.Location = new Point(S(20), S(186));
+            // Unified ToggleSwitch control instead of native CheckBox.
+            _chkNoPopup = new ToggleSwitch();
+            _chkNoPopup.AccessibleName = "不再弹出此框";
+            _chkNoPopup.AccessibleRole = AccessibleRole.CheckButton;
+            _chkNoPopup.Location = new Point(S(20), S(184));
+            _chkNoPopup.Size = new Size(S(34), S(19));
             _chkNoPopup.Checked = !initialShowPopup;
             _chkNoPopup.CheckedChanged += delegate
             {
@@ -1089,17 +1005,24 @@ namespace CampusNetGuard
             };
             Controls.Add(_chkNoPopup);
 
+            Label lblNoPopup = new Label();
+            lblNoPopup.Text = "不再弹出此框";
+            lblNoPopup.Font = UiTheme.CreateFont(UiTheme.SizeCaption, false);
+            lblNoPopup.ForeColor = UiTheme.InkSecondary;
+            lblNoPopup.Location = new Point(S(60), S(182));
+            lblNoPopup.Size = new Size(S(110), S(23));
+            lblNoPopup.TextAlign = ContentAlignment.MiddleLeft;
+            lblNoPopup.Cursor = Cursors.Hand;
+            lblNoPopup.Click += delegate { _chkNoPopup.Checked = !_chkNoPopup.Checked; };
+            Controls.Add(lblNoPopup);
+
             RoundedButton btnOpen = new RoundedButton();
             btnOpen.Text = "打开主界面";
-            btnOpen.Location = new Point(S(210), S(180));
+            btnOpen.Font = UiTheme.CreateFont(UiTheme.SizeBody, false);
+            btnOpen.Location = new Point(S(210), S(178));
             btnOpen.Size = new Size(S(102), S(32));
             btnOpen.CornerRadius = S(7);
-            btnOpen.FillColor = Color.FromArgb(245, 246, 248);
-            btnOpen.HoverColor = Color.FromArgb(236, 239, 244);
-            btnOpen.PressColor = Color.FromArgb(228, 232, 238);
-            btnOpen.BorderColor = BorderColor;
-            btnOpen.BorderWidth = 1f;
-            btnOpen.ForeColor = Color.FromArgb(46, 52, 60);
+            UiTheme.StyleSecondary(btnOpen);
             btnOpen.Click += delegate
             {
                 StopFlashingArtifacts();
@@ -1110,14 +1033,12 @@ namespace CampusNetGuard
 
             RoundedButton btnOk = new RoundedButton();
             btnOk.Text = "我知道了";
-            btnOk.Location = new Point(S(322), S(180));
+            btnOk.Location = new Point(S(322), S(178));
             btnOk.Size = new Size(S(94), S(32));
             btnOk.CornerRadius = S(7);
-            btnOk.FillColor = OkGreen;
-            btnOk.HoverColor = OkGreenHover;
-            btnOk.PressColor = OkGreenHover;
-            btnOk.ForeColor = Color.White;
-            btnOk.Font = new Font("Microsoft YaHei UI", 9.2F, FontStyle.Bold);
+            btnOk.Font = UiTheme.CreateFont(UiTheme.SizeBody, true);
+            UiTheme.StylePrimary(btnOk, UiTheme.CalmDark, UiTheme.CalmDarkHover);
+            btnOk.PressColor = UiTheme.CalmDarkPress;
             btnOk.Click += delegate
             {
                 StopFlashingArtifacts();
@@ -1137,8 +1058,8 @@ namespace CampusNetGuard
 
         private void CreateBadgeIcons()
         {
-            _iconGreen = BuildCircleCheckIcon(OkGreen, Color.White, out _hIconGreen);
-            _iconDim = BuildCircleCheckIcon(Color.FromArgb(168, 224, 190), Color.White, out _hIconDim);
+            _iconGreen = BuildCircleCheckIcon(UiTheme.OkGreenDot, Color.White, out _hIconGreen);
+            _iconDim = BuildCircleCheckIcon(UiTheme.OkGreenBarMuted, Color.White, out _hIconDim);
         }
 
         private static Icon BuildCircleCheckIcon(Color bg, Color fg, out IntPtr rawHicon)
@@ -1317,10 +1238,6 @@ namespace CampusNetGuard
 
     internal sealed class ConfirmDialog : Form
     {
-        private static readonly Color BrandRed = Color.FromArgb(196, 26, 33);
-        private static readonly Color BrandRedHover = Color.FromArgb(168, 20, 26);
-        private static readonly Color BorderColor = Color.FromArgb(214, 220, 229);
-
         private readonly float _dpiScale;
 
         private int S(int px)
@@ -1334,58 +1251,48 @@ namespace CampusNetGuard
 
             AutoScaleMode = AutoScaleMode.None;
             Text = windowTitle ?? "确认";
-            Font = new Font("Microsoft YaHei UI", 9.2F, FontStyle.Regular);
+            Font = UiTheme.CreateFont(UiTheme.SizeBody, false);
             BackColor = Color.White;
-            ForeColor = Color.FromArgb(31, 35, 41);
+            ForeColor = UiTheme.InkPrimary;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             ControlBox = true;
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             TopMost = true;
-            ClientSize = new Size(S(404), S(172));
+            ClientSize = new Size(S(404), S(168));
             if (appIcon != null) Icon = appIcon;
-
-            Panel topBar = new Panel();
-            topBar.Location = new Point(0, 0);
-            topBar.Size = new Size(S(404), S(4));
-            topBar.BackColor = BrandRed;
-            Controls.Add(topBar);
 
             Label lblTitle = new Label();
             lblTitle.Text = heading ?? "";
-            lblTitle.Font = new Font("Microsoft YaHei UI", 10.4F, FontStyle.Bold);
-            lblTitle.ForeColor = Color.FromArgb(24, 28, 34);
-            lblTitle.Location = new Point(S(20), S(20));
-            lblTitle.Size = new Size(S(364), S(24));
+            lblTitle.Font = UiTheme.CreateFont(UiTheme.SizeTitle, true);
+            lblTitle.ForeColor = UiTheme.InkPrimary;
+            lblTitle.Location = new Point(S(20), S(18));
+            lblTitle.Size = new Size(S(364), S(26));
             lblTitle.AutoEllipsis = true;
             Controls.Add(lblTitle);
 
             Label lblDesc = new Label();
             lblDesc.Text = detail ?? "";
-            lblDesc.Font = new Font("Microsoft YaHei UI", 9.0F, FontStyle.Regular);
-            lblDesc.ForeColor = Color.FromArgb(107, 114, 128);
-            lblDesc.Location = new Point(S(20), S(50));
-            lblDesc.Size = new Size(S(364), S(48));
+            lblDesc.Font = UiTheme.CreateFont(UiTheme.SizeBody, false);
+            lblDesc.ForeColor = UiTheme.InkSecondary;
+            lblDesc.Location = new Point(S(20), S(48));
+            lblDesc.Size = new Size(S(364), S(46));
             Controls.Add(lblDesc);
 
             Panel divider = new Panel();
-            divider.BackColor = Color.FromArgb(238, 240, 244);
-            divider.Location = new Point(0, S(112));
+            divider.BackColor = UiTheme.Divider;
+            divider.Location = new Point(0, S(106));
             divider.Size = new Size(S(404), Math.Max(1, S(1)));
             Controls.Add(divider);
 
             RoundedButton btnCancel = new RoundedButton();
             btnCancel.Text = "取消";
-            btnCancel.Location = new Point(S(196), S(124));
-            btnCancel.Size = new Size(S(88), S(34));
+            btnCancel.Font = UiTheme.CreateFont(UiTheme.SizeBody, false);
+            btnCancel.Location = new Point(S(208), S(120));
+            btnCancel.Size = new Size(S(76), S(34));
             btnCancel.CornerRadius = S(7);
-            btnCancel.FillColor = Color.FromArgb(245, 246, 248);
-            btnCancel.HoverColor = Color.FromArgb(236, 239, 244);
-            btnCancel.PressColor = Color.FromArgb(228, 232, 238);
-            btnCancel.BorderColor = BorderColor;
-            btnCancel.BorderWidth = 1f;
-            btnCancel.ForeColor = Color.FromArgb(75, 85, 99);
+            UiTheme.StyleGhost(btnCancel);
             btnCancel.Click += delegate
             {
                 DialogResult = DialogResult.Cancel;
@@ -1395,14 +1302,11 @@ namespace CampusNetGuard
 
             RoundedButton btnOk = new RoundedButton();
             btnOk.Text = string.IsNullOrEmpty(confirmText) ? "确认" : confirmText;
-            btnOk.Location = new Point(S(294), S(124));
+            btnOk.Location = new Point(S(294), S(120));
             btnOk.Size = new Size(S(90), S(34));
             btnOk.CornerRadius = S(7);
-            btnOk.FillColor = BrandRed;
-            btnOk.HoverColor = BrandRedHover;
-            btnOk.PressColor = BrandRedHover;
-            btnOk.ForeColor = Color.White;
-            btnOk.Font = new Font("Microsoft YaHei UI", 9.2F, FontStyle.Bold);
+            btnOk.Font = UiTheme.CreateFont(UiTheme.SizeBody, true);
+            UiTheme.StylePrimary(btnOk, UiTheme.BrandRed, UiTheme.BrandRedHover);
             btnOk.Click += delegate
             {
                 DialogResult = DialogResult.OK;

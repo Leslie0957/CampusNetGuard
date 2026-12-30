@@ -126,7 +126,9 @@ namespace CampusNetGuard
             Verify(all.OnlineTicks == 700 * TimeSpan.TicksPerSecond && all.Start == start && all.End == start.AddDays(34), "total span");
             stats.BeginReconnect(start.AddDays(34).AddMinutes(1));
             Verify(stats.Report(StatisticsPeriod.Total, start).Attempts == 36, "current edits reflected once");
-            Verify(StatisticsPanel.Duration(TimeSpan.FromHours(120.5).Ticks).Contains("120"), "duration over 24h");
+            Verify(StatisticsPanel.Duration(TimeSpan.FromHours(120.5).Ticks) == "120时30分", "duration over 24h");
+            Verify(StatisticsPanel.Duration(TimeSpan.FromMinutes(12).Ticks) == "12 分", "duration under 1h");
+            Verify(StatisticsPanel.Duration(TimeSpan.FromSeconds(45).Ticks) == "45 秒", "duration under 1m");
         }
 
         private static void Persistence(string folder)
@@ -275,18 +277,26 @@ namespace CampusNetGuard
                     click(tabs[1]);
                     Verify(values[2].Text == "0 次" && panel.CardHeight == StatisticsPanel.CompactHeight, "today");
                     click(tabs[2]);
-                    Verify(!next.Enabled && previous.Enabled && range.Text.Contains("12.28"), "week controls");
+                    Verify(!next.Enabled && previous.Enabled && range.Text.Contains("12-28"), "week controls");
                     click(previous);
                     Verify(next.Enabled && values[2].Text == "—", "empty history");
                     click(range);
                     Verify(!next.Enabled, "return to current");
                     click(tabs[3]);
+                    Verify(range.Text.Contains("2026-12"), "month ISO format");
                     click(previous);
                     Verify(!previous.Enabled && next.Enabled && values[2].Text == "1 次", "previous month");
                     click(next);
                     Verify(!next.Enabled && values[2].Text == "0 次", "next month");
                     using (var bitmap = new Bitmap(panel.Width, panel.Height))
                         panel.DrawToBitmap(bitmap, panel.ClientRectangle);
+                    // Verify all unified linear icons render cleanly without error.
+                    using (var iconBmp = new Bitmap(24, 24))
+                    using (var g = Graphics.FromImage(iconBmp))
+                    {
+                        foreach (UiIconKind kind in Enum.GetValues(typeof(UiIconKind)))
+                            UiIcons.Draw(g, kind, new RectangleF(4, 4, 16, 16), UiTheme.InkPrimary, 1.5f);
+                    }
                     panel.ShowReport(today, false);
                     refresh();
                     Verify(values[2].Text == "1 次" && !next.Visible, "reopen defaults to total");

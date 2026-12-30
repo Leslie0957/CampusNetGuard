@@ -47,12 +47,11 @@ namespace CampusNetGuard
 
         private void InitializeStatistics()
         {
-            _cardStats = CreateCard(S(18), 0, S(464), S(40));
-            _cardStats.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _cardStats = CreateCard(S(18), 0, S(460), S(40));
             _contentHost.Controls.Add(_cardStats);
             _statistics = new StatisticsPanel(_dpiScale, _stats, _toolTip, ToggleStatistics,
                 delegate { RelayoutMainContent(true); });
-            _statistics.SetBounds(S(12), S(6), S(440), S(28));
+            _statistics.SetBounds(S(14), S(6), S(432), S(28));
             _statistics.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
             _cardStats.Controls.Add(_statistics);
             _cardStats.Click += delegate { ToggleStatistics(); };
@@ -67,8 +66,7 @@ namespace CampusNetGuard
 
         private static string BriefDuration(TimeSpan time)
         {
-            if (time.TotalMinutes < 1) return Math.Max(0, time.Seconds) + " 秒";
-            return time.TotalHours >= 1 ? (int)time.TotalHours + " 小时 " + time.Minutes + " 分" : time.Minutes + " 分钟";
+            return StatisticsPanel.Duration(Math.Max(0L, time.Ticks));
         }
 
         private void RefreshDashboard()

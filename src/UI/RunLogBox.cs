@@ -18,9 +18,9 @@ namespace CampusNetGuard
             ReadOnly = true;
             ScrollBars = ScrollBars.Vertical;
             BorderStyle = BorderStyle.None;
-            BackColor = Color.White;
-            ForeColor = Color.FromArgb(75, 85, 99);
-            Font = new Font("Microsoft YaHei UI", 8.4F);
+            BackColor = UiTheme.SurfaceRaised;
+            ForeColor = UiTheme.InkSecondary;
+            Font = UiTheme.CreateFont(UiTheme.SizeCaption, false);
             // The native multiline edit control rounds line spacing differently from Font.Height.
             using (var probe = new TextBox { Multiline = true, BorderStyle = BorderStyle.None, Font = Font, Text = "A\r\nB" })
             {
