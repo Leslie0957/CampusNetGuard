@@ -61,6 +61,7 @@ namespace CampusNetGuard
             _suspended = suspend;
             CancelWork();
             _kickTracker.Reset();
+            DrComClient.ClearSubnetCache();
             Observe(PortalState.Unknown, false);
             _stats.Save(true);
             SetStatus(suspend ? "系统休眠" : "等待网络就绪", "", IdleGray);
@@ -266,12 +267,27 @@ namespace CampusNetGuard
                 }
                 else if (result.IsCredentialError && ++_consecutiveCredErrors >= 2)
                 {
+                    string diag = string.IsNullOrEmpty(result.ParamSummary) ? "" : "（" + result.ParamSummary + "）";
+                    AppendLog(scene + "被拒绝：" + result.Message + diag);
                     PauseGuard();
-                    SetStatus("认证异常，已暂停", "请核对学号和密码", BrandRed);
-                    AppendLog("连续两次认证被拒绝，已暂停自动重试。");
-                    ShowTrayTip("防锁号保护", "请核对校园网账号和密码。", ToolTipIcon.Warning);
+                    if (result.LooksLikePasswordError)
+                    {
+                        SetStatus("认证异常，已暂停", "请核对学号和密码", BrandRed);
+                        AppendLog("连续两次认证被拒绝，已暂停自动重试，请核对学号和密码。");
+                        ShowTrayTip("防锁号保护", "请核对校园网账号和密码。", ToolTipIcon.Warning);
+                    }
+                    else
+                    {
+                        SetStatus("认证被拒绝，已暂停", result.Message, BrandRed);
+                        AppendLog("连续两次被网关拒绝，已暂停自动重试，请检查网络接入或稍后重试。");
+                        ShowTrayTip("认证被拒绝", "连续两次被网关拒绝：" + result.Message, ToolTipIcon.Warning);
+                    }
                 }
-                else ScheduleRetry(scene + "失败：" + result.Message);
+                else
+                {
+                    string diag = string.IsNullOrEmpty(result.ParamSummary) ? "" : "（" + result.ParamSummary + "）";
+                    ScheduleRetry(scene + "失败：" + result.Message + diag);
+                }
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)

@@ -140,7 +140,64 @@ namespace CampusNetGuard
                 Check(ev.Count == n && ev.ShouldFuse == (n == 5), "fuse");
                 Check(!kicks.EvaluateOfflineDuringGuard(now, 60).IsRapidKick, "duplicate kick");
             }
+
+            PortalParamsAndNicTests();
             Console.WriteLine("Guard tests passed: " + count);
+        }
+
+        private static void PortalParamsAndNicTests()
+        {
+            // 1. Real 1.1.1.1 captive portal redirect HTML with nasip & wlanacname
+            string html = "<script>window.location.href='http://172.22.184.89/?wlanuserip=10.32.0.17&wlanusermac=AA-BB-CC-DD-A7-27&nasip=172.168.1.254&wlanacname=RGZN-BRAS&vlanid=0';</script>";
+            RedirectParams parsed;
+            Check(DrComClient.TryExtractRedirectParams("172.22.184.89", "", html, out parsed) &&
+                parsed.WlanAcIp == "172.168.1.254" &&
+                parsed.WlanAcName == "RGZN-BRAS" &&
+                parsed.ClientIp == "10.32.0.17" &&
+                parsed.ClientMac == "aabbccdda727" &&
+                parsed.VlanId == "0", "parse 1.1.1.1 redirect body");
+
+            // 2. Partial AC redirect (acip only, no acname) keeps WlanAcName empty instead of leaking preset
+            RedirectParams acOnly;
+            Check(DrComClient.TryExtractRedirectParams("172.22.184.89", "http://172.22.184.89/?wlanacip=172.168.1.254", "", out acOnly) &&
+                acOnly.WlanAcIp == "172.168.1.254" &&
+                acOnly.WlanAcName == "", "paired AC without preset mixing");
+
+            // 3. Reject untrusted non-portal HTML & reject invalid / VPN / zero-MAC values
+            RedirectParams ignored;
+            Check(!DrComClient.TryExtractRedirectParams("172.22.184.89", "", "<a href='http://www.w3.org/TR/xhtml1/?foo=bar'>x</a>", out ignored), "reject unrelated html url");
+            RedirectParams badFields;
+            Check(DrComClient.TryExtractRedirectParams("172.22.184.89", "http://172.22.184.89/?wlanuserip=198.18.0.1&wlanusermac=000000000000&nasip=127.0.0.1&wlanacname=RGZN-BRAS", "", out badFields) &&
+                badFields.ClientIp == "" && badFields.ClientMac == "" && badFields.WlanAcIp == "" && badFields.WlanAcName == "RGZN-BRAS", "filter invalid ip/mac");
+
+            // 4. Multi-NIC + VPN exact IP-to-MAC matching
+            var nics = new LocalNicInfo[]
+            {
+                new LocalNicInfo { Name = "iKuuuVPN", Ip = "198.18.0.1", Mac = "001122334455", HasGateway = true, IsVirtual = true, Metric = 0 },
+                new LocalNicInfo { Name = "WiFi", Ip = "10.37.7.2", Mac = "112233447441", HasGateway = true, IsWireless = true, IsVirtual = false, Metric = 45 },
+                new LocalNicInfo { Name = "Ethernet", Ip = "10.32.0.17", Mac = "aabbccdda727", HasGateway = true, IsWireless = false, IsVirtual = false, Metric = 25 }
+            };
+            string ip, mac, src;
+            DrComClient.MatchNicForIp(nics, "10.32.0.17", out ip, out mac, out src);
+            Check(ip == "10.32.0.17" && mac == "aabbccdda727" && src == "同IP网卡", "exact wired nic match");
+
+            DrComClient.MatchNicForIp(nics, "10.37.7.2", out ip, out mac, out src);
+            Check(ip == "10.37.7.2" && mac == "112233447441" && src == "同IP网卡", "exact wifi nic match");
+
+            DrComClient.MatchNicForIp(nics, "10.99.99.9", out ip, out mac, out src);
+            Check(ip == "10.99.99.9" && mac == "" && src == "未匹配网卡", "unknown ip never borrows unrelated mac");
+
+            DrComClient.MatchNicForIp(nics, "", out ip, out mac, out src);
+            Check(ip == "10.32.0.17" && mac == "aabbccdda727" && src == "回退网卡", "fallback skips vpn and picks physical ethernet");
+
+            // 5. Gateway numeric code 512 vs real password error classification
+            Check(!DrComClient.IsLikelyPasswordMessage("512"), "512 is gateway rejection not password message");
+            Check(!DrComClient.IsLikelyPasswordMessage("终端数超限"), "device limit not password message");
+            Check(DrComClient.IsLikelyPasswordMessage("账号或密码错误"), "cn password error");
+            Check(DrComClient.IsLikelyPasswordMessage("LDAP auth error"), "ldap error");
+            Check(DrComClient.IsLikelyPasswordMessage(""), "empty ret_code=1 treated as credential");
+            Check(!DrComClient.IsValidUsableIPv4("198.18.0.1") && !DrComClient.IsValidUsableIPv4("169.254.138.64") && DrComClient.IsValidUsableIPv4("172.168.1.254"), "usable ipv4 validation");
+            Check(DrComClient.NormalizeValidMac("00-00-00-00-00-00") == "" && DrComClient.NormalizeValidMac("AA:BB:CC:DD:A7:27") == "aabbccdda727", "mac normalization");
         }
     }
 }

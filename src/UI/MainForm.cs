@@ -2200,7 +2200,8 @@ namespace CampusNetGuard
             _sessionFromGateway = false;
             UpdateSessionInfo();
             SetStatus(_cfg.GuardEnabled ? "在线 · 守护中" : "校园网在线", "已恢复 · " + modeLabel, OkGreen);
-            AppendLog(scene + "成功 (" + modeLabel + "): " + ar.Message);
+            string diag = string.IsNullOrEmpty(ar.ParamSummary) ? "" : "（" + ar.ParamSummary + "）";
+            AppendLog(scene + "成功 (" + modeLabel + "): " + ar.Message + diag);
             DateTime local = nowUtc.ToLocalTime();
             ShowReconnectNotice(local, ScheduleHelper.ComputeNextReconnectText(_cfg, local), scene, profile);
         }

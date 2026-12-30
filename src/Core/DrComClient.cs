@@ -25,12 +25,16 @@ namespace CampusNetGuard
         public string WlanAcIp;
         public string WlanAcName;
         public string VlanId;
+        public string AcSource;
+        public string MacSource;
         public string RawSummary;
         public string ErrorMessage;
 
         public PortalStatus()
         {
             ActiveSessionSeconds = -1;
+            AcSource = "未获取";
+            MacSource = "未获取";
         }
     }
 
@@ -39,12 +43,61 @@ namespace CampusNetGuard
         public bool Success;
         public bool AlreadyOnline;
         public bool IsCredentialError;
+        public bool LooksLikePasswordError;
+        public int HttpStatus;
         public int RetCode;
         public string Message;
+        public string ParamSummary;
+    }
+
+    internal sealed class RedirectParams
+    {
+        public string ClientIp;
+        public string ClientMac;
+        public string WlanAcIp;
+        public string WlanAcName;
+        public string VlanId;
+        public bool HasAc { get { return !string.IsNullOrEmpty(WlanAcIp) || !string.IsNullOrEmpty(WlanAcName); } }
+    }
+
+    internal sealed class LocalNicInfo
+    {
+        public string Name;
+        public string Description;
+        public string Ip;
+        public string Mac;
+        public bool HasGateway;
+        public bool IsWireless;
+        public bool IsVirtual;
+        public int Metric;
     }
 
     internal sealed class DrComClient
     {
+        private sealed class AcPair
+        {
+            public string AcIp;
+            public string AcName;
+        }
+
+        private static readonly object SubnetAcLock = new object();
+        private static readonly Dictionary<string, AcPair> SubnetAcCache = new Dictionary<string, AcPair>(StringComparer.Ordinal);
+
+        private static readonly string[][] CaptiveProbes = new string[][]
+        {
+            new string[] { "1.1.1.1", "http://1.1.1.1/" },
+            new string[] { "223.5.5.5", "http://223.5.5.5/" },
+            new string[] { "msftconnecttest", "http://www.msftconnecttest.com/connecttest.txt" },
+            new string[] { "apple", "http://captive.apple.com/hotspot-detect.html" }
+        };
+
+        private static readonly string[] VirtualNicKeywords = new string[]
+        {
+            "vpn", "tun", "tap", "wintun", "wireguard", "clash", "sing-box", "mihomo",
+            "vmware", "virtual", "vbox", "hyper-v", "docker", "sangfor", "ikuuu",
+            "tailscale", "zerotier", "radmin", "hamachi", "loopback"
+        };
+
         private readonly CancellationToken _cancel;
         private readonly string _host;
         private readonly int _port;
@@ -58,15 +111,104 @@ namespace CampusNetGuard
         private int _acLogout = 0;
         private bool _configLoaded = false;
 
-        // 从实测离线跳转抓包确认的本校 BRAS/AC 参数兜底值（若动态重定向有新值则优先采用动态值）
-        private string _cachedAcIp = SchoolPreset.Cqcai.FallbackAcIp;
-        private string _cachedAcName = SchoolPreset.Cqcai.FallbackAcName;
-
         public DrComClient(string host, int port, CancellationToken cancel)
         {
             _cancel = cancel;
             _host = string.IsNullOrEmpty(host) ? SchoolPreset.Cqcai.PortalHost : host.Trim();
             _port = port > 0 ? port : SchoolPreset.Cqcai.PortalPort;
+        }
+
+        internal static void ClearSubnetCache()
+        {
+            lock (SubnetAcLock)
+            {
+                SubnetAcCache.Clear();
+            }
+        }
+
+        internal static string SubnetKey(string ip)
+        {
+            if (!IsValidUsableIPv4(ip)) return "";
+            int lastDot = ip.LastIndexOf('.');
+            return lastDot > 0 ? ip.Substring(0, lastDot) : "";
+        }
+
+        private static void RememberSubnetAc(string clientIp, string acIp, string acName)
+        {
+            string key = SubnetKey(clientIp);
+            if (string.IsNullOrEmpty(key) || (string.IsNullOrEmpty(acIp) && string.IsNullOrEmpty(acName))) return;
+            lock (SubnetAcLock)
+            {
+                SubnetAcCache[key] = new AcPair { AcIp = acIp ?? "", AcName = acName ?? "" };
+            }
+        }
+
+        private static bool TryGetSubnetAc(string clientIp, out string acIp, out string acName)
+        {
+            acIp = "";
+            acName = "";
+            string key = SubnetKey(clientIp);
+            if (string.IsNullOrEmpty(key)) return false;
+            lock (SubnetAcLock)
+            {
+                AcPair pair;
+                if (SubnetAcCache.TryGetValue(key, out pair) && pair != null)
+                {
+                    acIp = pair.AcIp ?? "";
+                    acName = pair.AcName ?? "";
+                    return !string.IsNullOrEmpty(acIp) || !string.IsNullOrEmpty(acName);
+                }
+            }
+            return false;
+        }
+
+        internal static bool IsValidUsableIPv4(string ip)
+        {
+            if (string.IsNullOrEmpty(ip)) return false;
+            IPAddress addr;
+            if (!IPAddress.TryParse(ip.Trim(), out addr)) return false;
+            if (addr.AddressFamily != AddressFamily.InterNetwork) return false;
+            byte[] b = addr.GetAddressBytes();
+            if (b[0] == 0 || b[0] == 127 || b[0] >= 224) return false;
+            if (b[0] == 169 && b[1] == 254) return false;
+            if (b[0] == 198 && (b[1] == 18 || b[1] == 19)) return false;
+            return true;
+        }
+
+        internal static string NormalizeValidMac(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return "";
+            string cleaned = raw.Trim().Replace("-", "").Replace(":", "").ToLowerInvariant();
+            if (cleaned.Length != 12 || cleaned == "000000000000") return "";
+            for (int i = 0; i < 12; i++)
+            {
+                char c = cleaned[i];
+                bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+                if (!hex) return "";
+            }
+            return cleaned;
+        }
+
+        private static bool IsValidAcName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            string s = name.Trim();
+            if (s.Length == 0 || s.Length > 64) return false;
+            for (int i = 0; i < s.Length; i++)
+            {
+                if (char.IsControl(s[i]) || char.IsWhiteSpace(s[i])) return false;
+            }
+            return true;
+        }
+
+        private static bool IsVirtualNicName(string name, string desc)
+        {
+            string combined = ((name ?? "") + " " + (desc ?? "")).ToLowerInvariant();
+            for (int i = 0; i < VirtualNicKeywords.Length; i++)
+            {
+                if (combined.IndexOf(VirtualNicKeywords[i], StringComparison.Ordinal) >= 0) return true;
+            }
+            return false;
         }
 
         private int NextRand()
@@ -203,9 +345,9 @@ namespace CampusNetGuard
             return defVal;
         }
 
-        private static string GetLocalIPv4Fallback(out string physicalMac)
+        private static List<LocalNicInfo> CollectActiveLocalNics()
         {
-            physicalMac = "";
+            List<LocalNicInfo> list = new List<LocalNicInfo>();
             try
             {
                 NetworkInterface[] nics = NetworkInterface.GetAllNetworkInterfaces();
@@ -218,32 +360,102 @@ namespace CampusNetGuard
 
                     byte[] macBytes = nic.GetPhysicalAddress().GetAddressBytes();
                     if (macBytes == null || macBytes.Length != 6) continue;
+                    StringBuilder sb = new StringBuilder(12);
+                    for (int j = 0; j < macBytes.Length; j++) sb.Append(macBytes[j].ToString("x2"));
+                    string mac = NormalizeValidMac(sb.ToString());
+                    if (string.IsNullOrEmpty(mac)) continue;
 
                     IPInterfaceProperties props = nic.GetIPProperties();
-                    if (props.GatewayAddresses == null || props.GatewayAddresses.Count == 0) continue;
+                    bool hasGw = props.GatewayAddresses != null && props.GatewayAddresses.Count > 0;
+                    int metric = 1000;
+                    try
+                    {
+                        IPv4InterfaceProperties v4p = props.GetIPv4Properties();
+                        if (v4p != null) metric = v4p.Index;
+                    }
+                    catch { }
 
+                    bool isVirtual = IsVirtualNicName(nic.Name, nic.Description);
+                    bool isWireless = nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211;
                     foreach (UnicastIPAddressInformation ua in props.UnicastAddresses)
                     {
-                        if (ua.Address.AddressFamily == AddressFamily.InterNetwork)
+                        if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                        string ip = ua.Address.ToString();
+                        if (!IsValidUsableIPv4(ip)) continue;
+                        list.Add(new LocalNicInfo
                         {
-                            string ip = ua.Address.ToString();
-                            if (!ip.StartsWith("169.254.") && !ip.StartsWith("127.") &&
-                                !ip.StartsWith("198.18.") && !ip.StartsWith("198.19."))
-                            {
-                                StringBuilder sb = new StringBuilder(12);
-                                for (int j = 0; j < macBytes.Length; j++)
-                                {
-                                    sb.Append(macBytes[j].ToString("x2"));
-                                }
-                                physicalMac = sb.ToString();
-                                return ip;
-                            }
-                        }
+                            Name = nic.Name ?? "",
+                            Description = nic.Description ?? "",
+                            Ip = ip,
+                            Mac = mac,
+                            HasGateway = hasGw,
+                            IsWireless = isWireless,
+                            IsVirtual = isVirtual,
+                            Metric = metric
+                        });
                     }
                 }
             }
             catch { }
-            return "";
+            return list;
+        }
+
+        internal static void MatchNicForIp(
+            IEnumerable<LocalNicInfo> nics,
+            string targetIp,
+            out string resolvedIp,
+            out string resolvedMac,
+            out string macSource)
+        {
+            resolvedIp = IsValidUsableIPv4(targetIp) ? targetIp.Trim() : "";
+            resolvedMac = "";
+            macSource = "未获取";
+            if (nics == null) return;
+
+            // 1. 已知网关看到的本机 IP 时，必须按精确 IP 匹配对应物理网卡 MAC，禁止拿无关网卡 MAC 顶替。
+            if (!string.IsNullOrEmpty(resolvedIp))
+            {
+                LocalNicInfo exact = null;
+                foreach (LocalNicInfo n in nics)
+                {
+                    if (n == null || !string.Equals(n.Ip, resolvedIp, StringComparison.Ordinal)) continue;
+                    string validMac = NormalizeValidMac(n.Mac);
+                    if (string.IsNullOrEmpty(validMac)) continue;
+                    if (exact == null || (exact.IsVirtual && !n.IsVirtual)) exact = n;
+                }
+                if (exact != null)
+                {
+                    resolvedMac = NormalizeValidMac(exact.Mac);
+                    macSource = "同IP网卡";
+                }
+                else
+                {
+                    macSource = "未匹配网卡";
+                }
+                return;
+            }
+
+            // 2. 仅当网关未返回本机 IP 时，才择优挑选非虚拟、带网关的物理网卡作为回退。
+            LocalNicInfo best = null;
+            int bestScore = int.MaxValue;
+            foreach (LocalNicInfo n in nics)
+            {
+                if (n == null || !n.HasGateway || !IsValidUsableIPv4(n.Ip)) continue;
+                string validMac = NormalizeValidMac(n.Mac);
+                if (string.IsNullOrEmpty(validMac)) continue;
+                int score = (n.IsVirtual ? 100000 : 0) + (n.IsWireless ? 1000 : 0) + Math.Max(0, n.Metric);
+                if (best == null || score < bestScore)
+                {
+                    best = n;
+                    bestScore = score;
+                }
+            }
+            if (best != null)
+            {
+                resolvedIp = best.Ip.Trim();
+                resolvedMac = NormalizeValidMac(best.Mac);
+                macSource = "回退网卡";
+            }
         }
 
         private static void ParseQueryParams(string url, Dictionary<string, string> target)
@@ -260,12 +472,16 @@ namespace CampusNetGuard
             {
                 int eq = pairs[i].IndexOf('=');
                 if (eq <= 0) continue;
-                string k = Uri.UnescapeDataString(pairs[i].Substring(0, eq)).Trim().ToLowerInvariant();
-                string v = Uri.UnescapeDataString(pairs[i].Substring(eq + 1)).Trim();
-                if (!string.IsNullOrEmpty(v) && !target.ContainsKey(k))
+                try
                 {
-                    target[k] = v;
+                    string k = Uri.UnescapeDataString(pairs[i].Substring(0, eq)).Trim().ToLowerInvariant();
+                    string v = Uri.UnescapeDataString(pairs[i].Substring(eq + 1)).Trim();
+                    if (!string.IsNullOrEmpty(v) && !target.ContainsKey(k))
+                    {
+                        target[k] = v;
+                    }
                 }
+                catch { }
             }
         }
 
@@ -281,6 +497,81 @@ namespace CampusNetGuard
                 }
             }
             return "";
+        }
+
+        internal static bool TryExtractRedirectParams(string portalHost, string location, string body, out RedirectParams parsed)
+        {
+            parsed = null;
+            List<string> candidates = new List<string>();
+            if (!string.IsNullOrEmpty(location)) candidates.Add(location.Trim());
+            if (!string.IsNullOrEmpty(body) && body.IndexOf("http", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                MatchCollection matches = Regex.Matches(body, @"https?://[^\s'""<>]+", RegexOptions.IgnoreCase);
+                for (int i = 0; i < matches.Count && i < 16; i++)
+                {
+                    string u = matches[i].Value.Trim();
+                    if (!string.IsNullOrEmpty(u)) candidates.Add(u);
+                }
+            }
+
+            RedirectParams partial = null;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                string rawUrl = candidates[i];
+                Uri uri;
+                if (!Uri.TryCreate(rawUrl, UriKind.Absolute, out uri)) continue;
+                if (!string.Equals(uri.Scheme, "http", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase)) continue;
+
+                Dictionary<string, string> q = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                ParseQueryParams(rawUrl, q);
+                if (q.Count == 0) continue;
+
+                bool hostMatchesPortal = !string.IsNullOrEmpty(portalHost) &&
+                    string.Equals(uri.Host, portalHost, StringComparison.OrdinalIgnoreCase);
+
+                string qIp = PickQuery(q, "wlanuserip", "userip", "user-ip", "client_ip", "uip", "ip");
+                string qMac = NormalizeValidMac(PickQuery(q, "wlanusermac", "usermac", "user-mac", "umac", "client_mac", "mac"));
+                string qAcIp = PickQuery(q, "wlanacip", "acip", "switchip", "nasip", "nas-ip");
+                string qAcName = PickQuery(q, "wlanacname", "sysname", "nasname", "nas-name");
+                string qVlan = PickQuery(q, "vlanid", "vlan");
+
+                if (!IsValidUsableIPv4(qIp)) qIp = "";
+                if (!IsValidUsableIPv4(qAcIp)) qAcIp = "";
+                if (!IsValidAcName(qAcName)) qAcName = "";
+                int vlanNum;
+                if (string.IsNullOrEmpty(qVlan) || !int.TryParse(qVlan, out vlanNum) || vlanNum < 0) qVlan = "";
+
+                bool hasPortalKeys = !string.IsNullOrEmpty(qAcIp) || !string.IsNullOrEmpty(qAcName) ||
+                    (!string.IsNullOrEmpty(qIp) && !string.IsNullOrEmpty(qMac));
+                if (!hostMatchesPortal && !hasPortalKeys) continue;
+
+                RedirectParams item = new RedirectParams
+                {
+                    ClientIp = qIp,
+                    ClientMac = qMac,
+                    WlanAcIp = qAcIp,
+                    WlanAcName = qAcName,
+                    VlanId = qVlan
+                };
+
+                if (!string.IsNullOrEmpty(item.WlanAcIp))
+                {
+                    parsed = item;
+                    return true;
+                }
+                if (partial == null && (item.HasAc || !string.IsNullOrEmpty(item.ClientIp) || !string.IsNullOrEmpty(item.ClientMac)))
+                {
+                    partial = item;
+                }
+            }
+
+            if (partial != null)
+            {
+                parsed = partial;
+                return true;
+            }
+            return false;
         }
 
         internal PortalState QueryPortalState(out int code, out Dictionary<string, object> dict)
@@ -299,8 +590,8 @@ namespace CampusNetGuard
             st.ClientIp = "";
             st.ClientMac = "000000000000";
             st.OnlineMac = "";
-            st.WlanAcIp = _cachedAcIp;
-            st.WlanAcName = _cachedAcName;
+            st.WlanAcIp = "";
+            st.WlanAcName = "";
             st.VlanId = "0";
 
             if (!NetworkInterface.GetIsNetworkAvailable())
@@ -320,13 +611,18 @@ namespace CampusNetGuard
                     return st;
                 }
 
-                st.ClientIp = GetStr(dict, "v46ip");
-                if (string.IsNullOrEmpty(st.ClientIp)) st.ClientIp = GetStr(dict, "v4ip");
-                if (string.IsNullOrEmpty(st.ClientIp)) st.ClientIp = GetStr(dict, "ss5");
+                string ip = GetStr(dict, "v46ip");
+                if (string.IsNullOrEmpty(ip)) ip = GetStr(dict, "v4ip");
+                if (string.IsNullOrEmpty(ip)) ip = GetStr(dict, "ss5");
+                if (IsValidUsableIPv4(ip)) st.ClientIp = ip;
 
-                string ss4 = GetStr(dict, "ss4").Replace("-", "").Replace(":", "");
-                if (!string.IsNullOrEmpty(ss4) && ss4 != "000000000000") st.ClientMac = ss4;
-                st.OnlineMac = GetStr(dict, "olmac").Replace("-", "").Replace(":", "");
+                string ss4 = NormalizeValidMac(GetStr(dict, "ss4"));
+                if (!string.IsNullOrEmpty(ss4))
+                {
+                    st.ClientMac = ss4;
+                    st.MacSource = "网关返回";
+                }
+                st.OnlineMac = NormalizeValidMac(GetStr(dict, "olmac"));
                 st.OnlineUser = GetStr(dict, "uid");
 
                 string vid = GetStr(dict, "vid");
@@ -363,15 +659,37 @@ namespace CampusNetGuard
             }
 
             _cancel.ThrowIfCancellationRequested();
-            string localMac;
-            string localIp = GetLocalIPv4Fallback(out localMac);
-            if (string.IsNullOrEmpty(st.ClientIp))
+            if (string.IsNullOrEmpty(st.ClientIp) || string.IsNullOrEmpty(NormalizeValidMac(st.ClientMac)))
             {
-                st.ClientIp = localIp;
+                string resolvedIp, resolvedMac, macSrc;
+                MatchNicForIp(CollectActiveLocalNics(), st.ClientIp, out resolvedIp, out resolvedMac, out macSrc);
+                if (string.IsNullOrEmpty(st.ClientIp) && !string.IsNullOrEmpty(resolvedIp))
+                {
+                    st.ClientIp = resolvedIp;
+                }
+                if (string.IsNullOrEmpty(NormalizeValidMac(st.ClientMac)))
+                {
+                    if (!string.IsNullOrEmpty(resolvedMac)) st.ClientMac = resolvedMac;
+                    st.MacSource = macSrc;
+                }
             }
-            if ((string.IsNullOrEmpty(st.ClientMac) || st.ClientMac == "000000000000") && !string.IsNullOrEmpty(localMac))
+
+            // 若未从动态跳转拿到 AC 参数，先查当前网段已验证过的缓存，最后才整体回退到预设兜底对（绝不混拼新旧 AC）。
+            if (string.IsNullOrEmpty(st.WlanAcIp) && string.IsNullOrEmpty(st.WlanAcName))
             {
-                st.ClientMac = localMac;
+                string cachedIp, cachedName;
+                if (TryGetSubnetAc(st.ClientIp, out cachedIp, out cachedName))
+                {
+                    st.WlanAcIp = cachedIp;
+                    st.WlanAcName = cachedName;
+                    st.AcSource = "同网段缓存";
+                }
+                else
+                {
+                    st.WlanAcIp = SchoolPreset.Cqcai.FallbackAcIp;
+                    st.WlanAcName = SchoolPreset.Cqcai.FallbackAcName;
+                    st.AcSource = "兜底预设";
+                }
             }
 
             return st;
@@ -379,88 +697,100 @@ namespace CampusNetGuard
 
         private void EnrichFromPortalAndRedirect(PortalStatus st)
         {
-            Dictionary<string, string> q = new Dictionary<string, string>();
-
-            // 1. 探测直接 HTTP 请求是否被网关重定向并附带 wlanacip / wlanacname / wlanuserip / wlanusermac
-            try
+            // 1. 优先用裸 IPv4 探测（跳过离线 DNS 超时），再回退常见连通性域名，取首个可信校园网跳转参数。
+            for (int i = 0; i < CaptiveProbes.Length; i++)
             {
-                int code;
-                string loc;
-                string body = HttpGetDirect("http://www.msftconnecttest.com/connecttest.txt", 2500, out code, out loc);
-                if (!string.IsNullOrEmpty(loc))
+                _cancel.ThrowIfCancellationRequested();
+                string probeName = CaptiveProbes[i][0];
+                string probeUrl = CaptiveProbes[i][1];
+                try
                 {
-                    ParseQueryParams(loc, q);
-                }
-                if (!string.IsNullOrEmpty(body) && body.IndexOf("http", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    Match m = Regex.Match(body, @"https?://[^\s'""<>]+", RegexOptions.IgnoreCase);
-                    if (m.Success)
+                    int code;
+                    string loc;
+                    string body = HttpGetDirect(probeUrl, 2200, out code, out loc);
+                    RedirectParams parsed;
+                    if (TryExtractRedirectParams(_host, loc, body, out parsed))
                     {
-                        ParseQueryParams(m.Value, q);
-                    }
-                }
-            }
-            catch { }
-
-            // 2. 读取 a79.htm 提取 v46ip / ss5 / ss4 / vlanid
-            try
-            {
-                int code;
-                string loc;
-                string html = HttpGetDirect(string.Format("http://{0}/a79.htm", _host), 5000, out code, out loc);
-                if (!string.IsNullOrEmpty(html))
-                {
-                    if (string.IsNullOrEmpty(st.ClientIp))
-                    {
-                        Match mip = Regex.Match(html, @"v46ip\s*=\s*'([^']+)'");
-                        if (mip.Success) st.ClientIp = mip.Groups[1].Value.Trim();
-                    }
-                    if (string.IsNullOrEmpty(st.ClientIp))
-                    {
-                        Match mss5 = Regex.Match(html, @"ss5\s*=\s*""([^""]+)""");
-                        if (mss5.Success) st.ClientIp = mss5.Groups[1].Value.Trim();
-                    }
-                    Match mss4 = Regex.Match(html, @"ss4\s*=\s*""([^""]+)""");
-                    if (mss4.Success)
-                    {
-                        string v = mss4.Groups[1].Value.Trim().Replace("-", "").Replace(":", "");
-                        if (!string.IsNullOrEmpty(v) && v != "000000000000")
+                        if (string.IsNullOrEmpty(st.ClientIp) && !string.IsNullOrEmpty(parsed.ClientIp))
                         {
-                            st.ClientMac = v;
+                            st.ClientIp = parsed.ClientIp;
+                        }
+                        if (string.IsNullOrEmpty(NormalizeValidMac(st.ClientMac)) && !string.IsNullOrEmpty(parsed.ClientMac))
+                        {
+                            st.ClientMac = parsed.ClientMac;
+                            st.MacSource = "动态跳转";
+                        }
+                        if (!string.IsNullOrEmpty(parsed.VlanId))
+                        {
+                            st.VlanId = parsed.VlanId;
+                        }
+                        if (parsed.HasAc)
+                        {
+                            // 成对覆盖 AC IP 与 AC Name，不与旧兜底值混拼。
+                            st.WlanAcIp = parsed.WlanAcIp ?? "";
+                            st.WlanAcName = parsed.WlanAcName ?? "";
+                            st.AcSource = "动态跳转(" + probeName + ")";
+                            RememberSubnetAc(
+                                !string.IsNullOrEmpty(st.ClientIp) ? st.ClientIp : parsed.ClientIp,
+                                st.WlanAcIp,
+                                st.WlanAcName);
+                            break;
                         }
                     }
-                    Match mvlan = Regex.Match(html, @"vlanid\s*=\s*""([^""]+)""");
-                    if (mvlan.Success && !string.IsNullOrEmpty(mvlan.Groups[1].Value.Trim()))
+                }
+                catch (OperationCanceledException) { throw; }
+                catch { }
+            }
+
+            // 2. 读取 a79.htm 补充缺失的 v46ip / ss4 / vlanid（不覆盖已从重定向获得的精确参数）
+            if (string.IsNullOrEmpty(st.ClientIp) || string.IsNullOrEmpty(NormalizeValidMac(st.ClientMac)) || st.VlanId == "0")
+            {
+                try
+                {
+                    int code;
+                    string loc;
+                    string html = HttpGetDirect(string.Format("http://{0}/a79.htm", _host), 4000, out code, out loc);
+                    if (!string.IsNullOrEmpty(html))
                     {
-                        st.VlanId = mvlan.Groups[1].Value.Trim();
+                        if (string.IsNullOrEmpty(st.ClientIp))
+                        {
+                            Match mip = Regex.Match(html, @"v46ip\s*=\s*'([^']+)'");
+                            if (mip.Success && IsValidUsableIPv4(mip.Groups[1].Value))
+                                st.ClientIp = mip.Groups[1].Value.Trim();
+                        }
+                        if (string.IsNullOrEmpty(st.ClientIp))
+                        {
+                            Match mss5 = Regex.Match(html, @"ss5\s*=\s*""([^""]+)""");
+                            if (mss5.Success && IsValidUsableIPv4(mss5.Groups[1].Value))
+                                st.ClientIp = mss5.Groups[1].Value.Trim();
+                        }
+                        if (string.IsNullOrEmpty(NormalizeValidMac(st.ClientMac)))
+                        {
+                            Match mss4 = Regex.Match(html, @"ss4\s*=\s*""([^""]+)""");
+                            if (mss4.Success)
+                            {
+                                string v = NormalizeValidMac(mss4.Groups[1].Value);
+                                if (!string.IsNullOrEmpty(v))
+                                {
+                                    st.ClientMac = v;
+                                    st.MacSource = "a79页面";
+                                }
+                            }
+                        }
+                        if (st.VlanId == "0")
+                        {
+                            Match mvlan = Regex.Match(html, @"vlanid\s*=\s*""([^""]+)""");
+                            int vlanNum;
+                            if (mvlan.Success && int.TryParse(mvlan.Groups[1].Value.Trim(), out vlanNum) && vlanNum > 0)
+                            {
+                                st.VlanId = vlanNum.ToString();
+                            }
+                        }
                     }
                 }
+                catch (OperationCanceledException) { throw; }
+                catch { }
             }
-            catch { }
-
-            string qIp = PickQuery(q, "ip", "wlanuserip", "userip", "user-ip", "client_ip", "uip");
-            if (!string.IsNullOrEmpty(qIp)) st.ClientIp = qIp;
-
-            string qMac = PickQuery(q, "mac", "usermac", "user-mac", "wlanusermac", "umac", "client_mac")
-                .Replace("-", "").Replace(":", "");
-            if (!string.IsNullOrEmpty(qMac)) st.ClientMac = qMac;
-
-            string qAcIp = PickQuery(q, "wlanacip", "acip", "switchip", "nasip", "nas-ip");
-            if (!string.IsNullOrEmpty(qAcIp))
-            {
-                st.WlanAcIp = qAcIp;
-                _cachedAcIp = qAcIp;
-            }
-
-            string qAcName = PickQuery(q, "wlanacname", "sysname", "nasname", "nas-name");
-            if (!string.IsNullOrEmpty(qAcName))
-            {
-                st.WlanAcName = qAcName;
-                _cachedAcName = qAcName;
-            }
-
-            string qVlan = PickQuery(q, "vlan", "vlanid");
-            if (!string.IsNullOrEmpty(qVlan)) st.VlanId = qVlan;
         }
 
         private void EnsurePortalConfigLoaded(PortalStatus st)
@@ -549,6 +879,8 @@ namespace CampusNetGuard
                 string loc;
                 string referer = string.Format("http://{0}/", _host);
                 string body = HttpGetDirect(url, 10000, profile.UserAgent, referer, true, out code, out loc);
+                res.HttpStatus = code;
+                res.ParamSummary = string.Format("AC={0}, MAC={1}", st.AcSource ?? "未获取", st.MacSource ?? "未获取");
                 Dictionary<string, object> dict = code == 200 ? ParseJsonp(body) : null;
                 if (dict == null)
                 {
@@ -578,25 +910,48 @@ namespace CampusNetGuard
 
                 if (retCode == 1 || retCode == 4)
                 {
-                    // Dr.COM ret_code=1/4 通常为账号密码错误、欠费停机或受限
+                    // Dr.COM ret_code=1/4 可能是账号密码错误，也可能是网关业务拒绝码（如 512）
                     res.IsCredentialError = true;
+                    res.LooksLikePasswordError = IsLikelyPasswordMessage(msg);
                     res.Message = string.IsNullOrEmpty(msg)
-                        ? string.Format("认证被拒绝 (ret_code={0})，请检查学号或密码", retCode)
-                        : msg;
+                        ? string.Format("认证被拒绝 (HTTP {0}, ret_code={1})", code, retCode)
+                        : string.Format("{0} (HTTP {1}, ret_code={2})", msg, code, retCode);
                     return res;
                 }
 
                 res.Message = string.IsNullOrEmpty(msg)
-                    ? string.Format("登录失败 (result={0}, ret_code={1})", resultStr, retCode)
-                    : string.Format("{0} (ret_code={1})", msg, retCode);
+                    ? string.Format("登录失败 (HTTP {0}, result={1}, ret_code={2})", code, resultStr, retCode)
+                    : string.Format("{0} (HTTP {1}, ret_code={2})", msg, code, retCode);
                 return res;
             }
             catch (Exception)
             {
                 _cancel.ThrowIfCancellationRequested();
+                res.ParamSummary = string.Format("AC={0}, MAC={1}", st.AcSource ?? "未获取", st.MacSource ?? "未获取");
                 res.Message = "登录请求异常，请稍后重试";
                 return res;
             }
+        }
+
+        internal static bool IsLikelyPasswordMessage(string msg)
+        {
+            if (string.IsNullOrEmpty(msg)) return true;
+            string s = msg.Trim();
+            int pureCode;
+            if (int.TryParse(s, out pureCode)) return false;
+            string lower = s.ToLowerInvariant();
+            if (lower.IndexOf("密码", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("账号", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("帐号", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("用户", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("password", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("passwd", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("account", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("ldap", StringComparison.Ordinal) >= 0)
+            {
+                return true;
+            }
+            return false;
         }
 
         private static uint IpToUint32(string ip)
@@ -732,6 +1087,19 @@ namespace CampusNetGuard
         }
 
         public AuthResult Logout(string username, PortalStatus st)
+        {
+            try
+            {
+                return LogoutCore(username, st);
+            }
+            finally
+            {
+                // 注销后清除本次实例的 loadConfig 缓存，确保后续离线重登按最新离线参数重新获取配置。
+                _configLoaded = false;
+            }
+        }
+
+        private AuthResult LogoutCore(string username, PortalStatus st)
         {
             AuthResult res = new AuthResult();
             _cancel.ThrowIfCancellationRequested();

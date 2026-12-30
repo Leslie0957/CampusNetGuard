@@ -132,15 +132,27 @@ Add-Line ""
 
 # 5. Probe captive portal redirect using plain HTTP endpoints (no auto-redirect, no proxy)
 $probes = @(
-    'http://www.msftconnecttest.com/connecttest.txt',
     'http://1.1.1.1/',
+    'http://223.5.5.5/',
+    'http://www.msftconnecttest.com/connecttest.txt',
     'http://captive.apple.com/hotspot-detect.html'
 )
+$probedAcIp = ''
+$probedVlan = '0'
 $idx = 5
 foreach ($pUrl in $probes) {
     Add-Line "=== [$idx] Probe (NoRedirect, NoProxy): $pUrl ==="
     $rp = Raw-HttpGet $pUrl 6000
     Add-Line ("Status=$($rp.StatusCode) Error=$($rp.Error) Location=$($rp.Location)")
+    $blob = $rp.Location + "`n" + $rp.Body
+    if (-not $probedAcIp) {
+        $mAc = [regex]::Match($blob, '(?i)(?:wlanacip|acip|nasip|switchip)=([0-9]{1,3}(?:\.[0-9]{1,3}){3})')
+        if ($mAc.Success) { $probedAcIp = $mAc.Groups[1].Value }
+    }
+    if ($probedVlan -eq '0') {
+        $mVlan = [regex]::Match($blob, '(?i)(?:vlanid|vlan)=([0-9]+)')
+        if ($mVlan.Success) { $probedVlan = $mVlan.Groups[1].Value }
+    }
     if ($rp.Body.Length -gt 2500) {
         Add-Line ($rp.Body.Substring(0, 2500) + "`n...[TRUNCATED]")
     } else {
@@ -155,9 +167,10 @@ Add-Line "=== [$idx] GET :801/eportal/portal/page/loadConfig ==="
 $ipMatch = [regex]::Match($rChk.Body, '"v46ip"\s*:\s*"([^"]+)"')
 $curIp = if ($ipMatch.Success) { $ipMatch.Groups[1].Value } else { '' }
 $ipB64 = if ($curIp) { [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($curIp)) } else { '' }
-$cfgUrl = "http://${portalHost}:${portalPort}/eportal/portal/page/loadConfig?callback=dr1001&program_index=&wlan_vlan_id=0&wlan_user_ip=$([Uri]::EscapeDataString($ipB64))&wlan_user_ipv6=&wlan_user_ssid=&wlan_user_areaid=0&wlan_ac_ip=&wlan_ap_mac=000000000000&gw_id=000000000000&jsVersion=4.2.1&v=${rand}&lang=zh"
+$acB64 = if ($probedAcIp) { [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($probedAcIp)) } else { '' }
+$cfgUrl = "http://${portalHost}:${portalPort}/eportal/portal/page/loadConfig?callback=dr1001&program_index=&wlan_vlan_id=$([Uri]::EscapeDataString($probedVlan))&wlan_user_ip=$([Uri]::EscapeDataString($ipB64))&wlan_user_ipv6=&wlan_user_ssid=&wlan_user_areaid=0&wlan_ac_ip=$([Uri]::EscapeDataString($acB64))&wlan_ap_mac=000000000000&gw_id=000000000000&jsVersion=4.2.1&v=${rand}&lang=zh"
 $rCfg = Raw-HttpGet $cfgUrl 6000
-Add-Line ("DetectedIP=$curIp Status=$($rCfg.StatusCode) Error=$($rCfg.Error)")
+Add-Line ("DetectedIP=$curIp ProbedAcIp=$probedAcIp ProbedVlan=$probedVlan Status=$($rCfg.StatusCode) Error=$($rCfg.Error)")
 Add-Line $rCfg.Body
 Add-Line ""
 
