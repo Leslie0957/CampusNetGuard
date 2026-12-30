@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace CampusNetGuard
@@ -13,6 +14,9 @@ namespace CampusNetGuard
         protected int ContentWidth { get { return Width - Height; } }
         protected const TextFormatFlags Center = TextFormatFlags.HorizontalCenter |
             TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+
+        protected virtual bool UsesPartSelection { get { return true; } }
+        protected virtual bool IsActiveVisual { get { return Focused; } }
 
         public bool Dimmed
         {
@@ -29,7 +33,7 @@ namespace CampusNetGuard
 
         protected Color ActiveTextColor
         {
-            get { return _dimmed && !Focused ? UiTheme.InkMuted : ForeColor; }
+            get { return _dimmed && !IsActiveVisual ? UiTheme.InkMuted : ForeColor; }
         }
 
         protected GuardPicker()
@@ -45,7 +49,7 @@ namespace CampusNetGuard
 
         protected void DrawSelection(Graphics g, Rectangle r)
         {
-            if (!Focused) return;
+            if (!Focused || !UsesPartSelection) return;
             r.Inflate(0, -Height / 6);
             using (var path = UiDraw.CreateRoundedRect(r, Height / 9f))
             using (var brush = new SolidBrush(UiTheme.FocusFill)) g.FillPath(brush, path);
@@ -68,6 +72,7 @@ namespace CampusNetGuard
         // WinForms 在 MouseDown 前就会聚焦。只在已选中时监听下一次按下。
         bool IMessageFilter.PreFilterMessage(ref Message m)
         {
+            if (!UsesPartSelection) return false;
             const int LeftDown = 0x201, LeftDoubleClick = 0x203;
             if (m.Msg != LeftDown && m.Msg != LeftDoubleClick) return false;
             if (m.HWnd == Handle)
@@ -95,7 +100,8 @@ namespace CampusNetGuard
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            Color fillCol = Focused ? Color.White
+            bool active = IsActiveVisual;
+            Color fillCol = active ? Color.White
                 : _hover ? UiTheme.SurfaceHover
                 : (_dimmed ? UiTheme.SurfaceDisabled : UiTheme.SurfaceSubtle);
             float width = Math.Max(1f, Height / 29f);
@@ -104,7 +110,7 @@ namespace CampusNetGuard
             using (var fill = new SolidBrush(fillCol))
             {
                 g.FillPath(fill, path);
-                if (Focused)
+                if (active)
                 {
                     using (var border = new Pen(UiTheme.FocusBorder, width))
                     {
@@ -117,7 +123,7 @@ namespace CampusNetGuard
         protected void Chevron(Graphics g, float y, int direction)
         {
             float w = Height * .13f, h = w * .52f * direction;
-            Color col = _dimmed && !Focused ? UiTheme.InkDisabled : UiTheme.InkSecondary;
+            Color col = _dimmed && !IsActiveVisual ? UiTheme.InkDisabled : UiTheme.InkSecondary;
             using (var pen = new Pen(col, Math.Max(1.3f, Height / 20f)))
             {
                 pen.StartCap = pen.EndCap = LineCap.Round;
@@ -134,32 +140,205 @@ namespace CampusNetGuard
         }
         protected override void OnGotFocus(EventArgs e)
         {
-            Application.AddMessageFilter(this);
+            if (UsesPartSelection) Application.AddMessageFilter(this);
             base.OnGotFocus(e);
             Invalidate();
         }
         protected override void OnLostFocus(EventArgs e)
         {
-            Application.RemoveMessageFilter(this);
+            if (UsesPartSelection) Application.RemoveMessageFilter(this);
             base.OnLostFocus(e);
             Invalidate();
         }
         protected override void Dispose(bool disposing)
         {
-            if (disposing) Application.RemoveMessageFilter(this);
+            if (disposing && UsesPartSelection) Application.RemoveMessageFilter(this);
             base.Dispose(disposing);
         }
         protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hover = true; Invalidate(); }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = false; Invalidate(); }
     }
 
+    internal sealed class FlatDropDownRenderer : ToolStripRenderer
+    {
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+        {
+            using (SolidBrush br = new SolidBrush(Color.White))
+            {
+                e.Graphics.FillRectangle(br, e.AffectedBounds);
+            }
+        }
+
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            // Border is painted cleanly inside the hosted custom panel.
+        }
+    }
+
+    internal sealed class IntervalPopupList : Control
+    {
+        private readonly string[] _options;
+        private readonly Action<int> _onSelect;
+        private int _selectedIndex;
+        private int _hoverIndex = -1;
+        private int _rowHeight = 30;
+        private int _pad = 5;
+
+        public IntervalPopupList(string[] options, Action<int> onSelect)
+        {
+            _options = options;
+            _onSelect = onSelect;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = Color.White;
+            Cursor = Cursors.Hand;
+        }
+
+        public void Prepare(int minWidth, int anchorHeight, Font font, int selectedIndex)
+        {
+            Font = font;
+            _selectedIndex = selectedIndex;
+            _hoverIndex = -1;
+            _pad = Math.Max(4, anchorHeight / 6);
+            _rowHeight = Math.Max(28, anchorHeight + 2);
+            int w = Math.Max(minWidth, (int)Math.Round(anchorHeight * 3.85f));
+            int h = _pad * 2 + _options.Length * _rowHeight;
+            Size = new Size(w, h);
+            Invalidate();
+        }
+
+        private int HitTest(int y)
+        {
+            int rel = y - _pad;
+            if (rel < 0) return -1;
+            int idx = rel / _rowHeight;
+            return (idx >= 0 && idx < _options.Length) ? idx : -1;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            int idx = HitTest(e.Y);
+            if (idx != _hoverIndex)
+            {
+                _hoverIndex = idx;
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (_hoverIndex != -1)
+            {
+                _hoverIndex = -1;
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) return;
+            int idx = HitTest(e.Y);
+            if (idx >= 0 && _onSelect != null)
+            {
+                _onSelect(idx);
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.Clear(Color.White);
+
+            RectangleF outer = new RectangleF(0.5f, 0.5f, Math.Max(1f, Width - 1.5f), Math.Max(1f, Height - 1.5f));
+            using (GraphicsPath borderPath = UiDraw.CreateRoundedRect(outer, 4f))
+            using (Pen borderPen = new Pen(UiTheme.BorderSubtle, 1f))
+            {
+                g.DrawPath(borderPen, borderPath);
+            }
+
+            float radius = Math.Max(5f, _rowHeight * 0.2f);
+            float checkSize = Math.Max(10f, _rowHeight * 0.36f);
+            float stroke = Math.Max(1.4f, _rowHeight / 20f);
+            TextFormatFlags textFlags = TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+
+            for (int i = 0; i < _options.Length; i++)
+            {
+                int y = _pad + i * _rowHeight;
+                bool isSelected = i == _selectedIndex;
+                bool isHovered = i == _hoverIndex;
+                RectangleF rowRect = new RectangleF(_pad, y + 1f, Math.Max(10f, Width - _pad * 2), Math.Max(10f, _rowHeight - 2f));
+
+                if (isHovered || isSelected)
+                {
+                    Color bg = isHovered ? UiTheme.SurfaceHover : UiTheme.SurfaceSubtle;
+                    using (GraphicsPath path = UiDraw.CreateRoundedRect(rowRect, radius))
+                    using (SolidBrush br = new SolidBrush(bg))
+                    {
+                        g.FillPath(br, path);
+                    }
+                }
+
+                Color ink = (isSelected || isHovered) ? UiTheme.InkPrimary : UiTheme.InkSecondary;
+                Font itemFont = isSelected ? UiTheme.CreateFont(Font.Size, true) : Font;
+                try
+                {
+                    int textLeft = _pad + Math.Max(8, _rowHeight / 3);
+                    int textW = Math.Max(10, Width - textLeft - _pad - (int)Math.Ceiling(checkSize) - 8);
+                    Rectangle textRect = new Rectangle(textLeft, y, textW, _rowHeight);
+                    TextRenderer.DrawText(g, _options[i], itemFont, textRect, ink, textFlags);
+                }
+                finally
+                {
+                    if (isSelected && itemFont != Font) itemFont.Dispose();
+                }
+
+                if (isSelected)
+                {
+                    float cx = Width - _pad - Math.Max(8, _rowHeight / 3) - checkSize;
+                    float cy = y + (_rowHeight - checkSize) / 2f;
+                    using (Pen pen = new Pen(UiTheme.OkGreen, stroke))
+                    {
+                        pen.StartCap = LineCap.Round;
+                        pen.EndCap = LineCap.Round;
+                        pen.LineJoin = LineJoin.Round;
+                        g.DrawLines(pen, new PointF[]
+                        {
+                            new PointF(cx + checkSize * 0.14f, cy + checkSize * 0.54f),
+                            new PointF(cx + checkSize * 0.40f, cy + checkSize * 0.80f),
+                            new PointF(cx + checkSize * 0.88f, cy + checkSize * 0.24f)
+                        });
+                    }
+                }
+            }
+        }
+    }
+
     internal sealed class IntervalPicker : GuardPicker
     {
+        private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        private const int DWMWCP_ROUNDSMALL = 3;
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
         private readonly string[] _options = { "30 秒", "60 秒", "2 分钟", "5 分钟" };
-        private readonly ContextMenuStrip _menu = new ContextMenuStrip();
+        private readonly ToolStripDropDown _dropDown = new ToolStripDropDown();
+        private readonly IntervalPopupList _popupList;
+        private readonly ToolStripControlHost _popupHost;
         private bool _dismissingMenu;
         private int _index = -1;
+
+        protected override bool UsesPartSelection { get { return false; } }
+        protected override bool IsActiveVisual { get { return _dropDown.Visible; } }
+
+        public bool IsDropDownOpen { get { return _dropDown.Visible; } }
+
         public event EventHandler SelectedIndexChanged;
+
         public int SelectedIndex
         {
             get { return _index; }
@@ -172,56 +351,88 @@ namespace CampusNetGuard
                 if (SelectedIndexChanged != null) SelectedIndexChanged(this, EventArgs.Empty);
             }
         }
+
         public IntervalPicker()
         {
             AccessibleName = "检测周期";
             AccessibleRole = AccessibleRole.ComboBox;
-            _menu.Closed += delegate(object sender, ToolStripDropDownClosedEventArgs e)
+
+            _popupList = new IntervalPopupList(_options, delegate(int choice)
+            {
+                SelectedIndex = choice;
+                _dropDown.Close(ToolStripDropDownCloseReason.ItemClicked);
+            });
+            _popupHost = new ToolStripControlHost(_popupList);
+            _popupHost.AutoSize = false;
+            _popupHost.Margin = Padding.Empty;
+            _popupHost.Padding = Padding.Empty;
+
+            _dropDown.AutoSize = true;
+            _dropDown.Padding = Padding.Empty;
+            _dropDown.Margin = Padding.Empty;
+            _dropDown.BackColor = Color.White;
+            _dropDown.DropShadowEnabled = true;
+            _dropDown.Renderer = new FlatDropDownRenderer();
+            _dropDown.Items.Add(_popupHost);
+            _dropDown.Opened += delegate
+            {
+                ApplyRoundedCorners(_dropDown.Handle);
+                Invalidate();
+            };
+            _dropDown.Closed += delegate(object sender, ToolStripDropDownClosedEventArgs e)
             {
                 ClearSelection();
+                Invalidate();
                 if (e.CloseReason != ToolStripDropDownCloseReason.AppClicked) return;
                 // 菜单先于控件的 MouseDown 自动收起，避免同一次点击又把它打开。
                 _dismissingMenu = true;
-                BeginInvoke(new MethodInvoker(delegate { _dismissingMenu = false; }));
+                if (IsHandleCreated)
+                    BeginInvoke(new MethodInvoker(delegate { _dismissingMenu = false; }));
+                else
+                    _dismissingMenu = false;
             };
-            for (int i = 0; i < _options.Length; i++)
-            {
-                int choice = i;
-                _menu.Items.Add(_options[i], null, delegate { SelectedIndex = choice; });
-            }
             SelectedIndex = 1;
         }
+
+        private static void ApplyRoundedCorners(IntPtr handle)
+        {
+            if (handle == IntPtr.Zero) return;
+            try
+            {
+                int pref = DWMWCP_ROUNDSMALL;
+                DwmSetWindowAttribute(handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref pref, sizeof(int));
+            }
+            catch { }
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
             var bounds = new Rectangle(Height / 6, 0, ContentWidth, Height);
-            int w = TextRenderer.MeasureText(e.Graphics, Text, Font, Size.Empty, Center).Width + Height / 3;
-            DrawSelection(e.Graphics, new Rectangle(bounds.Left + (bounds.Width - w) / 2, 0, w, Height));
             TextRenderer.DrawText(e.Graphics, Text, Font, bounds, ActiveTextColor, Center);
-            Chevron(e.Graphics, Height * .5f, 1);
+            Chevron(e.Graphics, Height * .5f, _dropDown.Visible ? -1 : 1);
         }
+
         protected override void OnMouseDown(MouseEventArgs e)
         {
-            if (e.Button == MouseButtons.Left && (_dismissingMenu || _menu.Visible))
+            if (e.Button != MouseButtons.Left) return;
+            if (_dismissingMenu || _dropDown.Visible)
             {
-                if (_menu.Visible) _menu.Close();
-                ClearSelection();
+                if (_dropDown.Visible) _dropDown.Close();
                 return;
             }
-            base.OnMouseDown(e);
+            ShowOptions();
         }
-        protected override void OnMouseClick(MouseEventArgs e)
+
+        internal void ShowOptions()
         {
-            base.OnMouseClick(e);
-            if (Focused && e.Button == MouseButtons.Left && e.X >= ContentWidth) ShowOptions();
+            _popupList.Prepare(Width, Height, Font, _index);
+            _popupHost.Size = _popupList.Size;
+            int gap = Math.Max(3, Height / 8);
+            int offsetX = Width - _popupList.Width;
+            _dropDown.Show(this, new Point(offsetX, Height + gap));
         }
-        private void ShowOptions()
-        {
-            for (int i = 0; i < _menu.Items.Count; i++)
-                ((ToolStripMenuItem)_menu.Items[i]).Checked = _index == i;
-            _menu.MinimumSize = new Size(Width, 0);
-            _menu.Show(this, new Point(0, Height));
-        }
+
         protected override void OnKeyDown(KeyEventArgs e)
         {
             if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter || e.KeyCode == Keys.F4 || (e.Alt && e.KeyCode == Keys.Down))
@@ -231,9 +442,14 @@ namespace CampusNetGuard
             else { base.OnKeyDown(e); return; }
             e.SuppressKeyPress = true;
         }
+
         protected override void Dispose(bool disposing)
         {
-            if (disposing) _menu.Dispose();
+            if (disposing)
+            {
+                _dropDown.Dispose();
+                _popupList.Dispose();
+            }
             base.Dispose(disposing);
         }
     }

@@ -57,10 +57,18 @@ namespace CampusNetGuard
         private ReconnectNoticeForm _reconnectNoticeForm;
 
         // UI Controls
+        private Panel _titleBar;
+        private RoundedButton _btnWinMin;
+        private RoundedButton _btnWinMax;
+        private RoundedButton _btnWinClose;
+        private bool _wasMinimized;
         private Panel _updateBanner;
         private Label _lblBannerText;
-        private Panel _contentHost;
+        private VerticalScrollPanel _contentHost;
         private Panel _headerPanel;
+        private PictureBox _picLogo;
+        private Label _lblTitle;
+        private Label _lblVer;
         private StatusPill _statusPill;
         private Label _lblSubStatus;
         private RoundedButton _btnCheckUpdate;
@@ -77,6 +85,7 @@ namespace CampusNetGuard
 
         private RoundedPanel _cardMode;
         private Panel _panelModeHeader;
+        private Label _lblModeTitle;
         private Label _lblModeSummary;
         private RoundedButton _btnModeChevron;
         private Panel _divModeHeader;
@@ -104,6 +113,34 @@ namespace CampusNetGuard
         private string _quickCheckReason = "";
         private bool _lastTrayTipWasUpdate = false;
 
+        private const int WM_NCCALCSIZE = 0x0083;
+        private const int WM_NCHITTEST = 0x0084;
+        private const int WM_NCLBUTTONDOWN = 0x00A1;
+        private const int HTCAPTION = 2;
+        private const int HTLEFT = 10;
+        private const int HTRIGHT = 11;
+        private const int HTTOP = 12;
+        private const int HTTOPLEFT = 13;
+        private const int HTTOPRIGHT = 14;
+        private const int HTBOTTOM = 15;
+        private const int HTBOTTOMLEFT = 16;
+        private const int HTBOTTOMRIGHT = 17;
+        private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        private const int DWMWCP_ROUND = 2;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WinRect { public int Left, Top, Right, Bottom; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NCCALCSIZE_PARAMS
+        {
+            public WinRect rgrc0, rgrc1, rgrc2;
+            public IntPtr lppos;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct DwmMargins { public int Left, Right, Top, Bottom; }
+
         [DllImport("user32.dll")]
         private static extern IntPtr GetDC(IntPtr hWnd);
 
@@ -112,6 +149,108 @@ namespace CampusNetGuard
 
         [DllImport("gdi32.dll")]
         private static extern int GetDeviceCaps(IntPtr hdc, int nIndex);
+
+        [DllImport("user32.dll")]
+        private static extern bool ReleaseCapture();
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        private static extern int GetSystemMetrics(int nIndex);
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmExtendFrameIntoClientArea(IntPtr hWnd, ref DwmMargins pMarInset);
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                int pref = DWMWCP_ROUND;
+                DwmSetWindowAttribute(Handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref pref, sizeof(int));
+                DwmMargins margins = new DwmMargins { Left = 0, Right = 0, Top = 1, Bottom = 0 };
+                DwmExtendFrameIntoClientArea(Handle, ref margins);
+            }
+            catch { }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_NCCALCSIZE && m.WParam != IntPtr.Zero)
+            {
+                NCCALCSIZE_PARAMS p = (NCCALCSIZE_PARAMS)Marshal.PtrToStructure(m.LParam, typeof(NCCALCSIZE_PARAMS));
+                int frameX = GetSystemMetrics(32) + GetSystemMetrics(92);
+                int frameY = GetSystemMetrics(33) + GetSystemMetrics(92);
+                p.rgrc0.Left += frameX;
+                p.rgrc0.Right -= frameX;
+                p.rgrc0.Bottom -= frameY;
+                if (WindowState == FormWindowState.Maximized)
+                {
+                    p.rgrc0.Top += frameY;
+                }
+                Marshal.StructureToPtr(p, m.LParam, false);
+                m.Result = IntPtr.Zero;
+                return;
+            }
+
+            if (m.Msg == WM_NCHITTEST)
+            {
+                base.WndProc(ref m);
+                if ((int)m.Result == 1 && WindowState == FormWindowState.Normal)
+                {
+                    Point pt = PointToClient(new Point((short)(m.LParam.ToInt64() & 0xFFFF), (short)((m.LParam.ToInt64() >> 16) & 0xFFFF)));
+                    int grip = S(6);
+                    bool top = pt.Y < grip;
+                    bool left = pt.X < grip;
+                    bool right = pt.X >= ClientSize.Width - grip;
+                    bool bottom = pt.Y >= ClientSize.Height - grip;
+                    if (top && left) { m.Result = (IntPtr)HTTOPLEFT; return; }
+                    if (top && right) { m.Result = (IntPtr)HTTOPRIGHT; return; }
+                    if (bottom && left) { m.Result = (IntPtr)HTBOTTOMLEFT; return; }
+                    if (bottom && right) { m.Result = (IntPtr)HTBOTTOMRIGHT; return; }
+                    if (top) { m.Result = (IntPtr)HTTOP; return; }
+                    if (left) { m.Result = (IntPtr)HTLEFT; return; }
+                    if (right) { m.Result = (IntPtr)HTRIGHT; return; }
+                    if (bottom) { m.Result = (IntPtr)HTBOTTOM; return; }
+                }
+                return;
+            }
+
+            base.WndProc(ref m);
+        }
+
+        private void BeginWindowDrag(MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) return;
+            if (e.Clicks == 2)
+            {
+                ToggleMaximizeState();
+                return;
+            }
+            ReleaseCapture();
+            SendMessage(Handle, WM_NCLBUTTONDOWN, (IntPtr)HTCAPTION, IntPtr.Zero);
+        }
+
+        private void ToggleMaximizeState()
+        {
+            WindowState = (WindowState == FormWindowState.Maximized)
+                ? FormWindowState.Normal
+                : FormWindowState.Maximized;
+            UpdateMaximizeButtonIcon();
+        }
+
+        private void UpdateMaximizeButtonIcon()
+        {
+            if (_btnWinMax == null || _btnWinMax.IsDisposed) return;
+            bool maxed = WindowState == FormWindowState.Maximized;
+            _btnWinMax.Icon = maxed ? UiIconKind.WindowRestore : UiIconKind.WindowMaximize;
+            _btnWinMax.AccessibleName = maxed ? "还原窗口" : "最大化窗口";
+            _btnWinMax.Invalidate();
+        }
 
         private float _dpiScale = 1.0f;
 
@@ -318,10 +457,84 @@ namespace CampusNetGuard
                 Icon = appIcon;
             }
 
+            // Subtle Tinted Top Window Chrome (blank top-left, clean window controls top-right)
+            _titleBar = new Panel();
+            _titleBar.BackColor = UiTheme.TitleBarBg;
+            _titleBar.Location = new Point(0, 0);
+            _titleBar.Size = new Size(S(500), S(30));
+            _titleBar.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _titleBar.MouseDown += delegate(object s, MouseEventArgs ev) { BeginWindowDrag(ev); };
+            _titleBar.Resize += delegate { _titleBar.Invalidate(); };
+            _titleBar.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (Pen p = new Pen(Color.FromArgb(232, 235, 240)))
+                {
+                    e.Graphics.DrawLine(p, 0, _titleBar.Height - 1, _titleBar.Width, _titleBar.Height - 1);
+                }
+            };
+            Controls.Add(_titleBar);
+
+            int winBtnW = S(42);
+            int winBtnH = S(29);
+
+            _btnWinClose = new RoundedButton();
+            _btnWinClose.Text = "";
+            _btnWinClose.AccessibleName = "关闭到托盘";
+            _btnWinClose.CornerRadius = 0;
+            _btnWinClose.FillColor = UiTheme.TitleBarBg;
+            _btnWinClose.HoverColor = Color.FromArgb(232, 17, 35);
+            _btnWinClose.PressColor = Color.FromArgb(196, 16, 32);
+            _btnWinClose.ForeColor = UiTheme.InkSecondary;
+            _btnWinClose.HoverForeColor = Color.White;
+            _btnWinClose.Icon = UiIconKind.Close;
+            _btnWinClose.IconSize = S(12);
+            _btnWinClose.Location = new Point(_titleBar.Width - winBtnW, 0);
+            _btnWinClose.Size = new Size(winBtnW, winBtnH);
+            _btnWinClose.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _btnWinClose.Click += delegate { Close(); };
+            _titleBar.Controls.Add(_btnWinClose);
+
+            _btnWinMax = new RoundedButton();
+            _btnWinMax.Text = "";
+            _btnWinMax.AccessibleName = "最大化窗口";
+            _btnWinMax.CornerRadius = 0;
+            _btnWinMax.FillColor = UiTheme.TitleBarBg;
+            _btnWinMax.HoverColor = UiTheme.TitleBarHover;
+            _btnWinMax.PressColor = UiTheme.TitleBarPress;
+            _btnWinMax.ForeColor = UiTheme.InkSecondary;
+            _btnWinMax.HoverForeColor = UiTheme.InkPrimary;
+            _btnWinMax.Icon = UiIconKind.WindowMaximize;
+            _btnWinMax.IconSize = S(12);
+            _btnWinMax.Location = new Point(_titleBar.Width - winBtnW * 2, 0);
+            _btnWinMax.Size = new Size(winBtnW, winBtnH);
+            _btnWinMax.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _btnWinMax.Click += delegate { ToggleMaximizeState(); };
+            _titleBar.Controls.Add(_btnWinMax);
+
+            _btnWinMin = new RoundedButton();
+            _btnWinMin.Text = "";
+            _btnWinMin.AccessibleName = "最小化到任务栏";
+            _btnWinMin.CornerRadius = 0;
+            _btnWinMin.FillColor = UiTheme.TitleBarBg;
+            _btnWinMin.HoverColor = UiTheme.TitleBarHover;
+            _btnWinMin.PressColor = UiTheme.TitleBarPress;
+            _btnWinMin.ForeColor = UiTheme.InkSecondary;
+            _btnWinMin.HoverForeColor = UiTheme.InkPrimary;
+            _btnWinMin.Icon = UiIconKind.WindowMinimize;
+            _btnWinMin.IconSize = S(12);
+            _btnWinMin.Location = new Point(_titleBar.Width - winBtnW * 3, 0);
+            _btnWinMin.Size = new Size(winBtnW, winBtnH);
+            _btnWinMin.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _btnWinMin.Click += delegate { WindowState = FormWindowState.Minimized; };
+            _titleBar.Controls.Add(_btnWinMin);
+
+            _toolTip.SetToolTip(_btnWinMin, "最小化到任务栏");
+            _toolTip.SetToolTip(_btnWinClose, "隐藏到右下角托盘继续守护");
+
             // Top Update Notification Banner (hidden until a newer GitHub Release is detected)
             _updateBanner = new Panel();
             _updateBanner.BackColor = UiTheme.BrandRedSoft;
-            _updateBanner.Location = new Point(0, 0);
+            _updateBanner.Location = new Point(0, S(30));
             _updateBanner.Size = new Size(S(500), S(36));
             _updateBanner.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             _updateBanner.Visible = false;
@@ -382,19 +595,13 @@ namespace CampusNetGuard
             btnBannerClose.Click += delegate { HideUpdateBanner(); };
             _updateBanner.Controls.Add(btnBannerClose);
 
-            _contentHost = new Panel();
-            _contentHost.BackColor = BgPage;
-            _contentHost.Location = new Point(0, 0);
-            _contentHost.Size = ClientSize;
-            _contentHost.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            Controls.Add(_contentHost);
-
-            // Header Banner
+            // Pinned Header Banner (sits cleanly above vertical scroll area; never triggers horizontal scroll)
             _headerPanel = new Panel();
             _headerPanel.BackColor = Color.White;
-            _headerPanel.Location = new Point(0, 0);
-            _headerPanel.Size = new Size(S(500), S(76));
-            _headerPanel.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            _headerPanel.Location = new Point(0, S(30));
+            _headerPanel.Size = new Size(S(500), S(74));
+            _headerPanel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _headerPanel.MouseDown += delegate(object s, MouseEventArgs ev) { BeginWindowDrag(ev); };
             _headerPanel.Resize += delegate { _headerPanel.Invalidate(); };
             _headerPanel.Paint += delegate(object s, PaintEventArgs e)
             {
@@ -403,43 +610,46 @@ namespace CampusNetGuard
                     e.Graphics.DrawLine(p, 0, _headerPanel.Height - 1, _headerPanel.Width, _headerPanel.Height - 1);
                 }
             };
-            _contentHost.Controls.Add(_headerPanel);
+            Controls.Add(_headerPanel);
 
-            PictureBox picLogo = new PictureBox();
-            picLogo.Location = new Point(S(18), S(17));
-            picLogo.Size = new Size(S(42), S(42));
-            picLogo.SizeMode = PictureBoxSizeMode.Zoom;
+            _picLogo = new PictureBox();
+            _picLogo.Location = new Point(S(18), S(16));
+            _picLogo.Size = new Size(S(42), S(42));
+            _picLogo.SizeMode = PictureBoxSizeMode.Zoom;
+            _picLogo.MouseDown += delegate(object s, MouseEventArgs ev) { BeginWindowDrag(ev); };
             Image embeddedLogo = LoadEmbeddedLogo();
             if (embeddedLogo != null)
             {
-                picLogo.Image = embeddedLogo;
+                _picLogo.Image = embeddedLogo;
             }
             else if (appIcon != null)
             {
-                picLogo.Image = appIcon.ToBitmap();
+                _picLogo.Image = appIcon.ToBitmap();
             }
-            _headerPanel.Controls.Add(picLogo);
+            _headerPanel.Controls.Add(_picLogo);
 
-            Label lblTitle = new Label();
-            lblTitle.Text = "校园网登录工具";
-            lblTitle.Font = UiTheme.CreateFont(UiTheme.SizeTitle, true);
-            lblTitle.ForeColor = UiTheme.InkPrimary;
-            lblTitle.AutoSize = true;
-            lblTitle.Location = new Point(S(72), S(13));
-            _headerPanel.Controls.Add(lblTitle);
+            _lblTitle = new Label();
+            _lblTitle.Text = "校园网登录工具";
+            _lblTitle.Font = UiTheme.CreateFont(UiTheme.SizeTitle, true);
+            _lblTitle.ForeColor = UiTheme.InkPrimary;
+            _lblTitle.AutoSize = true;
+            _lblTitle.Location = new Point(S(72), S(12));
+            _lblTitle.MouseDown += delegate(object s, MouseEventArgs ev) { BeginWindowDrag(ev); };
+            _headerPanel.Controls.Add(_lblTitle);
 
-            Label lblVer = new Label();
-            lblVer.Text = "v" + AppMeta.CurrentVersion;
-            lblVer.Font = UiTheme.CreateFont(UiTheme.SizeCaption, false);
-            lblVer.ForeColor = UiTheme.InkMuted;
-            lblVer.AutoSize = true;
-            lblVer.Location = new Point(lblTitle.Left + lblTitle.PreferredWidth + S(6), S(18));
-            _headerPanel.Controls.Add(lblVer);
+            _lblVer = new Label();
+            _lblVer.Text = "v" + AppMeta.CurrentVersion;
+            _lblVer.Font = UiTheme.CreateFont(UiTheme.SizeCaption, false);
+            _lblVer.ForeColor = UiTheme.InkMuted;
+            _lblVer.AutoSize = true;
+            _lblVer.Location = new Point(_lblTitle.Left + _lblTitle.PreferredWidth + S(6), S(17));
+            _lblVer.MouseDown += delegate(object s, MouseEventArgs ev) { BeginWindowDrag(ev); };
+            _headerPanel.Controls.Add(_lblVer);
 
             _btnCheckUpdate = new RoundedButton();
             _btnCheckUpdate.Text = "检查更新";
             _btnCheckUpdate.Font = UiTheme.CreateFont(UiTheme.SizeCaption, false);
-            _btnCheckUpdate.Location = new Point(S(392), S(13));
+            _btnCheckUpdate.Location = new Point(S(392), S(12));
             _btnCheckUpdate.Size = new Size(S(86), S(26));
             _btnCheckUpdate.CornerRadius = S(6);
             UiTheme.StyleSecondary(_btnCheckUpdate);
@@ -450,7 +660,7 @@ namespace CampusNetGuard
             _headerPanel.Controls.Add(_btnCheckUpdate);
 
             _statusPill = new StatusPill(_dpiScale);
-            _statusPill.Location = new Point(S(72), S(43));
+            _statusPill.Location = new Point(S(72), S(42));
             _statusPill.Size = new Size(S(110), S(22));
             _statusPill.SetState("未开启守护", IdleGray, false);
             _headerPanel.Controls.Add(_statusPill);
@@ -462,9 +672,20 @@ namespace CampusNetGuard
             _lblSubStatus.AutoSize = false;
             _lblSubStatus.AutoEllipsis = true;
             _lblSubStatus.Size = new Size(S(210), S(22));
-            _lblSubStatus.Location = new Point(S(268), S(43));
+            _lblSubStatus.Location = new Point(S(268), S(42));
             _lblSubStatus.TextAlign = ContentAlignment.MiddleRight;
+            _lblSubStatus.MouseDown += delegate(object s, MouseEventArgs ev) { BeginWindowDrag(ev); };
             _headerPanel.Controls.Add(_lblSubStatus);
+
+            _contentHost = new VerticalScrollPanel();
+            _contentHost.BackColor = BgPage;
+            _contentHost.Location = new Point(0, S(104));
+            _contentHost.Size = new Size(ClientSize.Width, Math.Max(S(200), ClientSize.Height - S(104)));
+            _contentHost.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            _contentHost.HorizontalScroll.Enabled = false;
+            _contentHost.HorizontalScroll.Visible = false;
+            _contentHost.HorizontalScroll.Maximum = 0;
+            Controls.Add(_contentHost);
 
             // Card 1: 账号与设备类型
             _cardCred = CreateCard(S(18), S(88), S(460), S(150));
@@ -613,16 +834,16 @@ namespace CampusNetGuard
             _panelModeHeader.Cursor = Cursors.Hand;
             _cardMode.Controls.Add(_panelModeHeader);
 
-            Label lblModeTitle = new Label();
-            lblModeTitle.Text = "守护设置";
-            lblModeTitle.Font = UiTheme.CreateFont(UiTheme.SizeBody, true);
-            lblModeTitle.ForeColor = UiTheme.InkPrimary;
-            lblModeTitle.BackColor = Color.White;
-            lblModeTitle.Location = new Point(S(8), 0);
-            lblModeTitle.Size = new Size(S(68), S(38));
-            lblModeTitle.TextAlign = ContentAlignment.MiddleLeft;
-            lblModeTitle.Cursor = Cursors.Hand;
-            _panelModeHeader.Controls.Add(lblModeTitle);
+            _lblModeTitle = new Label();
+            _lblModeTitle.Text = "守护设置";
+            _lblModeTitle.Font = UiTheme.CreateFont(UiTheme.SizeBody, true);
+            _lblModeTitle.ForeColor = UiTheme.InkPrimary;
+            _lblModeTitle.BackColor = Color.White;
+            _lblModeTitle.Location = new Point(S(8), 0);
+            _lblModeTitle.Size = new Size(S(68), S(38));
+            _lblModeTitle.TextAlign = ContentAlignment.MiddleLeft;
+            _lblModeTitle.Cursor = Cursors.Hand;
+            _panelModeHeader.Controls.Add(_lblModeTitle);
 
             _lblModeSummary = new Label();
             _lblModeSummary.Text = "";
@@ -650,15 +871,17 @@ namespace CampusNetGuard
             _btnModeChevron.IconSize = S(13);
             _panelModeHeader.Controls.Add(_btnModeChevron);
 
-            EventHandler toggleModeHandler = delegate
+            EventHandler expandOnlyHandler = delegate
+            {
+                if (!_guardSettingsExpanded) SetGuardSettingsExpanded(true, true);
+            };
+            _panelModeHeader.Click += expandOnlyHandler;
+            _lblModeTitle.Click += expandOnlyHandler;
+            _lblModeSummary.Click += expandOnlyHandler;
+            _btnModeChevron.Click += delegate
             {
                 SetGuardSettingsExpanded(!_guardSettingsExpanded, true);
             };
-            Control[] modeHeaderParts = new Control[] { _panelModeHeader, lblModeTitle, _lblModeSummary, _btnModeChevron };
-            for (int i = 0; i < modeHeaderParts.Length; i++)
-            {
-                modeHeaderParts[i].Click += toggleModeHandler;
-            }
 
             _divModeHeader = new Panel();
             _divModeHeader.BackColor = UiTheme.Divider;
@@ -837,6 +1060,12 @@ namespace CampusNetGuard
                 LayoutContentWidth();
                 FitLogCard();
             };
+            Resize += delegate
+            {
+                if (_headerPanel != null) _headerPanel.Width = ClientSize.Width;
+                if (_titleBar != null) _titleBar.Width = ClientSize.Width;
+                LayoutContentWidth();
+            };
             LayoutContentWidth();
 
             Rectangle workArea = Screen.PrimaryScreen.WorkingArea;
@@ -906,20 +1135,39 @@ namespace CampusNetGuard
         private void LayoutContentWidth()
         {
             if (_contentHost == null || _headerPanel == null || _cardCred == null) return;
+
+            int hostW = Math.Max(S(360), ClientSize.Width);
+            int availW = _contentHost.ClientSize.Width > 0 ? _contentHost.ClientSize.Width : hostW;
+            int sbW = SystemInformation.VerticalScrollBarWidth;
             int padLeft = S(18);
-            int padRight = Math.Max(padLeft, SystemInformation.VerticalScrollBarWidth + S(4));
-            int cardW = Math.Max(S(320), _contentHost.Width - padLeft - padRight);
+            int padRight = Math.Max(padLeft, sbW + S(4));
+
+            // Keep cards strictly inside ClientSize.Width so a horizontal scrollbar can never trigger,
+            // and center within a comfortable max width when the window is widened or maximized.
+            int maxCardW = S(720);
+            int maxAllowedW = Math.Max(S(300), Math.Min(hostW - padLeft - padRight, availW - padLeft - S(4)));
+            int cardW = Math.Min(maxCardW, maxAllowedW);
+            int cardLeft = (hostW > cardW + padLeft + padRight)
+                ? Math.Max(padLeft, (availW - cardW) / 2)
+                : padLeft;
 
             _headerPanel.Left = 0;
-            _headerPanel.Width = Math.Max(_contentHost.ClientSize.Width, cardW + padLeft);
-            int headerRightEdge = padLeft + cardW;
+            _headerPanel.Width = ClientSize.Width;
+            int contentRight = cardLeft + cardW;
+            if (_picLogo != null) _picLogo.Left = cardLeft;
+            if (_lblTitle != null) _lblTitle.Left = cardLeft + S(54);
+            if (_lblVer != null && _lblTitle != null) _lblVer.Left = _lblTitle.Left + _lblTitle.PreferredWidth + S(6);
+            if (_statusPill != null) _statusPill.Left = cardLeft + S(54);
             if (_btnCheckUpdate != null)
             {
-                _btnCheckUpdate.Left = Math.Max(S(240), headerRightEdge - _btnCheckUpdate.Width);
+                _btnCheckUpdate.Left = Math.Max(cardLeft + S(200), contentRight - _btnCheckUpdate.Width);
             }
             if (_lblSubStatus != null)
             {
-                _lblSubStatus.Left = Math.Max(S(220), headerRightEdge - _lblSubStatus.Width);
+                int pillRight = (_statusPill != null ? _statusPill.Right : cardLeft + S(160)) + S(8);
+                int subW = Math.Max(S(80), Math.Min(S(260), contentRight - pillRight));
+                _lblSubStatus.Width = subW;
+                _lblSubStatus.Left = Math.Max(pillRight, contentRight - subW);
             }
 
             Control[] cards = new Control[] { _cardCred, _cardMode, _btnToggleGuard, _cardStats, _cardLog };
@@ -927,10 +1175,11 @@ namespace CampusNetGuard
             {
                 if (cards[i] != null)
                 {
-                    cards[i].Left = padLeft;
+                    cards[i].Left = cardLeft;
                     cards[i].Width = cardW;
                 }
             }
+            _contentHost.HideHorizontalBar();
         }
 
         protected override void SetVisibleCore(bool value)
@@ -970,9 +1219,20 @@ namespace CampusNetGuard
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
+            UpdateMaximizeButtonIcon();
             if (WindowState == FormWindowState.Minimized)
             {
-                HideToTray();
+                _wasMinimized = true;
+            }
+            else if (_wasMinimized)
+            {
+                _wasMinimized = false;
+                if (IsSessionInfoEnabled()) UpdateSessionInfo();
+                if (_uiReady && !_isBusy && !_quickCheckTimer.Enabled && !Sleeping && !_retry.Pending &&
+                    (DateTime.UtcNow - _lastDropCheckUtc).TotalSeconds >= 5)
+                {
+                    TriggerCheckAsync(AutoRecover, true);
+                }
             }
         }
 
@@ -982,7 +1242,7 @@ namespace CampusNetGuard
             if (!_hasShownTrayTip)
             {
                 _hasShownTrayTip = true;
-                ShowTrayTip("校园网登录工具", "程序已最小化到右下角系统托盘默默运行，右键可检测网络、暂停守护或注销。", ToolTipIcon.Info);
+                ShowTrayTip("校园网登录工具", "程序已隐藏到右下角系统托盘继续运行，双击图标可重新打开，右键可检测、暂停守护或退出。", ToolTipIcon.Info);
             }
         }
 
@@ -1081,33 +1341,41 @@ namespace CampusNetGuard
 
         private void ApplyConfigToUi()
         {
-            _txtUser.Text = _cfg.Username ?? "";
-            _txtPass.Text = ConfigStore.DecryptPassword(_cfg.PasswordEncrypted);
-            SelectDeviceType(_cfg.DeviceType, false);
-            _chkAutoRecover.Checked = _cfg.AutoRecoverOnDrop;
-
-            if (_cfg.CheckIntervalSeconds <= 30) _cboInterval.SelectedIndex = 0;
-            else if (_cfg.CheckIntervalSeconds <= 60) _cboInterval.SelectedIndex = 1;
-            else if (_cfg.CheckIntervalSeconds <= 120) _cboInterval.SelectedIndex = 2;
-            else _cboInterval.SelectedIndex = 3;
-
-            _chkScheduled.Checked = _cfg.ScheduledRefreshEnabled;
-            HashSet<int> selectedDays = new HashSet<int>(_cfg.ScheduleDays ?? new int[] { 0 });
-            for (int i = 0; i < _chkDays.Length; i++)
+            _syncingModeSwitch = true;
+            try
             {
-                int dayVal = (int)_chkDays[i].Tag;
-                _chkDays[i].Checked = selectedDays.Contains(dayVal);
+                _txtUser.Text = _cfg.Username ?? "";
+                _txtPass.Text = ConfigStore.DecryptPassword(_cfg.PasswordEncrypted);
+                SelectDeviceType(_cfg.DeviceType, false);
+                _chkAutoRecover.Checked = _cfg.AutoRecoverOnDrop;
+
+                if (_cfg.CheckIntervalSeconds <= 30) _cboInterval.SelectedIndex = 0;
+                else if (_cfg.CheckIntervalSeconds <= 60) _cboInterval.SelectedIndex = 1;
+                else if (_cfg.CheckIntervalSeconds <= 120) _cboInterval.SelectedIndex = 2;
+                else _cboInterval.SelectedIndex = 3;
+
+                _chkScheduled.Checked = _cfg.ScheduledRefreshEnabled;
+                HashSet<int> selectedDays = new HashSet<int>(_cfg.ScheduleDays ?? new int[] { 0 });
+                for (int i = 0; i < _chkDays.Length; i++)
+                {
+                    int dayVal = (int)_chkDays[i].Tag;
+                    _chkDays[i].Checked = selectedDays.Contains(dayVal);
+                }
+
+                _dtpTime.Value = new DateTime(2026, 1, 1, _cfg.ScheduleHour, _cfg.ScheduleMinute, 0);
+
+                _chkAutoStart.CheckedChanged -= OnAutoStartCheckedChanged;
+                _chkAutoStart.Checked = _cfg.StartWithWindows;
+                _chkAutoStart.CheckedChanged += OnAutoStartCheckedChanged;
+
+                SyncPreferenceCheckboxes();
+                UpdateScheduleVisualState();
+                UpdateGuardModeSummary();
             }
-
-            _dtpTime.Value = new DateTime(2026, 1, 1, _cfg.ScheduleHour, _cfg.ScheduleMinute, 0);
-
-            _chkAutoStart.CheckedChanged -= OnAutoStartCheckedChanged;
-            _chkAutoStart.Checked = _cfg.StartWithWindows;
-            _chkAutoStart.CheckedChanged += OnAutoStartCheckedChanged;
-
-            SyncPreferenceCheckboxes();
-            UpdateScheduleVisualState();
-            UpdateGuardModeSummary();
+            finally
+            {
+                _syncingModeSwitch = false;
+            }
         }
 
         private void UpdateScheduleVisualState()
@@ -1174,7 +1442,15 @@ namespace CampusNetGuard
         private void SetGuardSettingsExpanded(bool expanded, bool adjustWindowHeight)
         {
             _guardSettingsExpanded = expanded;
-            if (expanded) _statsExpanded = false;
+            if (expanded)
+            {
+                _statsExpanded = false;
+                if (_cardStats != null) _cardStats.Cursor = Cursors.Hand;
+            }
+            Cursor headerCursor = expanded ? Cursors.Default : Cursors.Hand;
+            if (_panelModeHeader != null) _panelModeHeader.Cursor = headerCursor;
+            if (_lblModeTitle != null) _lblModeTitle.Cursor = headerCursor;
+            if (_lblModeSummary != null) _lblModeSummary.Cursor = headerCursor;
             if (_divModeHeader != null) _divModeHeader.Visible = expanded;
             if (_panelModeBody != null) _panelModeBody.Visible = expanded;
             if (_btnModeChevron != null)
@@ -1230,14 +1506,29 @@ namespace CampusNetGuard
             _contentHost.SuspendLayout();
             try
             {
+                int titleH = (_titleBar != null) ? _titleBar.Height : 0;
                 int topBannerH = (_updateBanner != null && _updateBanner.Visible) ? _updateBanner.Height : 0;
+                int headerH = (_headerPanel != null) ? _headerPanel.Height : 0;
+                int topChrome = titleH + topBannerH + headerH;
+
+                if (_titleBar != null)
+                {
+                    _titleBar.Top = 0;
+                    _titleBar.Width = ClientSize.Width;
+                }
                 if (_updateBanner != null && _updateBanner.Visible)
                 {
+                    _updateBanner.Top = titleH;
                     _updateBanner.Width = ClientSize.Width;
+                }
+                if (_headerPanel != null)
+                {
+                    _headerPanel.Top = titleH + topBannerH;
+                    _headerPanel.Width = ClientSize.Width;
                 }
 
                 _contentHost.AutoScrollPosition = Point.Empty;
-                int y = _headerPanel.Height + S(12);
+                int y = S(12);
                 _cardCred.Top = y;
                 y += _cardCred.Height + S(10);
 
@@ -1255,29 +1546,38 @@ namespace CampusNetGuard
                 _cardStats.Height = S(_statistics.CardHeight);
                 y += _cardStats.Height + S(10);
                 int logTop = y;
-                int contentHeight = logTop + LogCardHeight + S(14);
+                int scrollContentH = logTop + LogCardHeight + S(14);
 
-                int frameChromeH = Height - ClientSize.Height;
-                if (frameChromeH < S(24)) frameChromeH = S(39);
+                Rectangle workArea = Screen.FromControl(this).WorkingArea;
+                int frameChromeH = IsHandleCreated
+                    ? Math.Max(0, Height - ClientSize.Height)
+                    : (GetSystemMetrics(33) + GetSystemMetrics(92));
+                int maxClientH = Math.Max(S(400), workArea.Height - S(48) - frameChromeH);
+                int desiredClientH = Math.Min(topChrome + scrollContentH, maxClientH);
 
-                int minClientH = topBannerH + contentHeight;
+                // Keep MinimumSize flexible so the user can freely shrink or enlarge the window.
+                int minOuterW = Math.Min(S(444), Math.Max(S(360), workArea.Width - S(40)));
+                int minOuterH = Math.Min(S(440), Math.Max(S(360), workArea.Height - S(80)));
+                MinimumSize = new Size(minOuterW, minOuterH);
 
-                int maxClientH = Screen.FromControl(this).WorkingArea.Height - S(64);
-                if (maxClientH >= S(420)) minClientH = Math.Min(minClientH, maxClientH);
-
-                MinimumSize = new Size(S(476), Math.Max(S(380), minClientH + frameChromeH));
-
-                if (adjustWindowHeight || ClientSize.Height < minClientH)
+                if (WindowState == FormWindowState.Normal && adjustWindowHeight)
                 {
-                    ClientSize = new Size(ClientSize.Width, minClientH);
+                    int targetOuterH = desiredClientH + frameChromeH;
+                    Height = targetOuterH;
+                    // Keep expanded window completely inside screen working area.
+                    if (Visible && Bottom > workArea.Bottom)
+                    {
+                        Top = Math.Max(workArea.Top, workArea.Bottom - Height);
+                    }
                 }
 
                 _cardLog.Top = logTop;
-                _contentHost.AutoScrollMinSize = new Size(0, contentHeight);
-                _contentHost.Location = new Point(0, topBannerH);
-                _contentHost.Size = new Size(ClientSize.Width, Math.Max(S(200), ClientSize.Height - topBannerH));
+                _contentHost.Location = new Point(0, topChrome);
+                _contentHost.Size = new Size(ClientSize.Width, Math.Max(S(180), ClientSize.Height - topChrome));
+                _contentHost.AutoScrollMinSize = new Size(0, scrollContentH);
                 LayoutContentWidth();
                 FitLogCard();
+                _contentHost.HideHorizontalBar();
             }
             finally
             {
@@ -1692,7 +1992,7 @@ namespace CampusNetGuard
 
         private void OnIntervalChanged(object sender, EventArgs e)
         {
-            if (!_uiReady) return;
+            if (!_uiReady || _syncingModeSwitch) return;
             _cfg.CheckIntervalSeconds = GetSelectedIntervalSeconds();
             ConfigStore.Save(_cfg);
             UpdateGuardModeSummary();

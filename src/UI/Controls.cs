@@ -8,6 +8,9 @@ namespace CampusNetGuard
     internal static class UiTheme
     {
         public static readonly Color BgPage = Color.FromArgb(244, 245, 247);
+        public static readonly Color TitleBarBg = Color.FromArgb(241, 243, 246);
+        public static readonly Color TitleBarHover = Color.FromArgb(226, 230, 236);
+        public static readonly Color TitleBarPress = Color.FromArgb(214, 220, 229);
         public static readonly Color SurfaceCard = Color.White;
         public static readonly Color SurfaceSubtle = Color.FromArgb(245, 246, 248);
         public static readonly Color SurfaceRaised = Color.FromArgb(248, 249, 251);
@@ -98,6 +101,34 @@ namespace CampusNetGuard
             btn.DisabledFillColor = Color.Transparent;
             btn.DisabledForeColor = InkDisabled;
         }
+
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        public static void ApplyWhiteTitleBar(Form form)
+        {
+            if (form == null) return;
+            form.HandleCreated += delegate
+            {
+                try
+                {
+                    int white = 0x00FFFFFF; // COLORREF BGR white
+                    DwmSetWindowAttribute(form.Handle, 35, ref white, sizeof(int));
+                }
+                catch { }
+            };
+        }
+
+        public static void ApplyRoundedPopup(IntPtr handle)
+        {
+            if (handle == IntPtr.Zero) return;
+            try
+            {
+                int pref = 2; // DWMWCP_ROUND
+                DwmSetWindowAttribute(handle, 33, ref pref, sizeof(int));
+            }
+            catch { }
+        }
     }
 
     internal enum UiIconKind
@@ -118,7 +149,12 @@ namespace CampusNetGuard
         CheckCircle,
         AlertCircle,
         Copy,
-        Close
+        Close,
+        WindowMinimize,
+        WindowMaximize,
+        WindowRestore,
+        Logout,
+        Power
     }
 
     internal static class UiIcons
@@ -255,6 +291,39 @@ namespace CampusNetGuard
                     case UiIconKind.Close:
                         g.DrawLine(pen, pt(4.2f, 4.2f), pt(11.8f, 11.8f));
                         g.DrawLine(pen, pt(11.8f, 4.2f), pt(4.2f, 11.8f));
+                        break;
+
+                    case UiIconKind.WindowMinimize:
+                        g.DrawLine(pen, pt(3.5f, 8.2f), pt(12.5f, 8.2f));
+                        break;
+
+                    case UiIconKind.WindowMaximize:
+                        using (GraphicsPath p = UiDraw.CreateRoundedRect(rc(3.6f, 3.6f, 8.8f, 8.8f), 1.0f * s))
+                            g.DrawPath(pen, p);
+                        break;
+
+                    case UiIconKind.WindowRestore:
+                        using (GraphicsPath p = UiDraw.CreateRoundedRect(rc(3.2f, 5.2f, 7.6f, 7.6f), 0.9f * s))
+                            g.DrawPath(pen, p);
+                        g.DrawLines(pen, new PointF[]
+                        {
+                            pt(5.4f, 5.1f), pt(5.4f, 3.3f), pt(12.6f, 3.3f),
+                            pt(12.6f, 10.5f), pt(10.9f, 10.5f)
+                        });
+                        break;
+
+                    case UiIconKind.Logout:
+                        g.DrawLines(pen, new PointF[]
+                        {
+                            pt(6.2f, 2.4f), pt(3.2f, 2.4f), pt(3.2f, 13.6f), pt(6.2f, 13.6f)
+                        });
+                        g.DrawLines(pen, new PointF[] { pt(10.4f, 4.8f), pt(13.6f, 8.0f), pt(10.4f, 11.2f) });
+                        g.DrawLine(pen, pt(6.6f, 8.0f), pt(13.4f, 8.0f));
+                        break;
+
+                    case UiIconKind.Power:
+                        g.DrawArc(pen, rc(2.6f, 3.2f, 10.8f, 10.8f), -50f, 280f);
+                        g.DrawLine(pen, pt(8.0f, 1.8f), pt(8.0f, 7.4f));
                         break;
                 }
             }
@@ -919,6 +988,193 @@ namespace CampusNetGuard
                 Rectangle textRect = new Rectangle(S(8), 0, Math.Max(1, Width - S(16)), Height);
                 TextRenderer.DrawText(e.Graphics, Text ?? "", Font, textRect, _textColor, flags | TextFormatFlags.HorizontalCenter);
             }
+        }
+    }
+
+    internal sealed class VerticalScrollPanel : Panel
+    {
+        private const int SB_HORZ = 0;
+        private const int WM_NCCALCSIZE = 0x0083;
+        private const int WM_HSCROLL = 0x0114;
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool ShowScrollBar(IntPtr hWnd, int wBar, bool bShow);
+
+        public VerticalScrollPanel()
+        {
+            DoubleBuffered = true;
+        }
+
+        public void HideHorizontalBar()
+        {
+            if (IsHandleCreated)
+            {
+                try { ShowScrollBar(Handle, SB_HORZ, false); } catch { }
+            }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_HSCROLL) return;
+            if (m.Msg == WM_NCCALCSIZE)
+            {
+                HideHorizontalBar();
+            }
+            base.WndProc(ref m);
+        }
+
+        protected override void OnLayout(LayoutEventArgs levent)
+        {
+            base.OnLayout(levent);
+            HideHorizontalBar();
+        }
+    }
+
+    internal sealed class TrayMenuItemMeta
+    {
+        public UiIconKind Icon { get; set; }
+        public bool Danger { get; set; }
+
+        public TrayMenuItemMeta(UiIconKind icon, bool danger)
+        {
+            Icon = icon;
+            Danger = danger;
+        }
+    }
+
+    internal sealed class TrayHeaderMeta
+    {
+        public string Status { get; set; }
+        public string Detail { get; set; }
+        public Color Accent { get; set; }
+        public bool ShowDot { get; set; }
+
+        public TrayHeaderMeta()
+        {
+            Status = "正在检测";
+            Detail = "";
+            Accent = UiTheme.InkMuted;
+            ShowDot = false;
+        }
+    }
+
+    internal sealed class ModernTrayMenuRenderer : ToolStripRenderer
+    {
+        private readonly float _dpi;
+        private int S(int px) { return (int)Math.Round(px * _dpi); }
+
+        public ModernTrayMenuRenderer(float dpiScale)
+        {
+            _dpi = dpiScale > 0 ? dpiScale : 1.0f;
+        }
+
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+        {
+            using (SolidBrush br = new SolidBrush(Color.White))
+            {
+                e.Graphics.FillRectangle(br, e.AffectedBounds);
+            }
+        }
+
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            RectangleF rect = new RectangleF(0.5f, 0.5f, Math.Max(1f, e.AffectedBounds.Width - 1.5f), Math.Max(1f, e.AffectedBounds.Height - 1.5f));
+            using (GraphicsPath path = UiDraw.CreateRoundedRect(rect, S(6)))
+            using (Pen pen = new Pen(UiTheme.BorderSubtle, 1f))
+            {
+                e.Graphics.DrawPath(pen, path);
+            }
+        }
+
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+        {
+            int y = e.Item.Height / 2;
+            using (Pen pen = new Pen(UiTheme.Divider, 1f))
+            {
+                e.Graphics.DrawLine(pen, S(12), y, e.Item.Width - S(12), y);
+            }
+        }
+
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+
+            TrayHeaderMeta header = e.Item.Tag as TrayHeaderMeta;
+            if (header != null)
+            {
+                RectangleF card = new RectangleF(S(6), S(2), Math.Max(10, e.Item.Width - S(12)), Math.Max(10, e.Item.Height - S(4)));
+                using (GraphicsPath path = UiDraw.CreateRoundedRect(card, S(7)))
+                using (SolidBrush br = new SolidBrush(UiTheme.SurfaceRaised))
+                {
+                    g.FillPath(br, path);
+                }
+
+                int x = S(16);
+                int topY = S(9);
+                int lineH = S(19);
+                if (header.ShowDot)
+                {
+                    int dot = S(7);
+                    Color dotCol = (header.Accent == UiTheme.OkGreen) ? UiTheme.OkGreenDot : header.Accent;
+                    using (SolidBrush dbr = new SolidBrush(dotCol))
+                    {
+                        g.FillEllipse(dbr, x, topY + (lineH - dot) / 2, dot, dot);
+                    }
+                    x += dot + S(7);
+                }
+
+                TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
+                using (Font statusFont = UiTheme.CreateFont(UiTheme.SizeBody, true))
+                using (Font detailFont = UiTheme.CreateFont(UiTheme.SizeCaption, false))
+                {
+                    Rectangle statusRect = new Rectangle(x, topY, Math.Max(10, e.Item.Width - x - S(14)), lineH);
+                    TextRenderer.DrawText(g, header.Status ?? "", statusFont, statusRect, header.Accent, flags);
+
+                    Rectangle detailRect = new Rectangle(S(16), topY + lineH + S(2), Math.Max(10, e.Item.Width - S(30)), S(16));
+                    TextRenderer.DrawText(g, header.Detail ?? "", detailFont, detailRect, UiTheme.InkMuted, flags);
+                }
+                return;
+            }
+
+            TrayMenuItemMeta meta = e.Item.Tag as TrayMenuItemMeta;
+            bool danger = meta != null && meta.Danger;
+            if (e.Item.Enabled && e.Item.Selected)
+            {
+                RectangleF rect = new RectangleF(S(6), S(1), Math.Max(10, e.Item.Width - S(12)), Math.Max(10, e.Item.Height - S(2)));
+                Color bg = danger ? UiTheme.BrandRedSoft : UiTheme.SurfaceSubtle;
+                using (GraphicsPath path = UiDraw.CreateRoundedRect(rect, S(6)))
+                using (SolidBrush br = new SolidBrush(bg))
+                {
+                    g.FillPath(br, path);
+                }
+            }
+
+            if (meta != null && meta.Icon != UiIconKind.None)
+            {
+                Color iconCol = !e.Item.Enabled ? UiTheme.InkDisabled
+                    : (danger && e.Item.Selected ? UiTheme.BrandRed
+                    : (e.Item.Selected ? UiTheme.InkPrimary : UiTheme.InkSecondary));
+                float iconDim = S(14);
+                float ix = S(16);
+                float iy = (e.Item.Height - iconDim) / 2f;
+                UiIcons.Draw(g, meta.Icon, new RectangleF(ix, iy, iconDim, iconDim), iconCol, Math.Max(1.3f, 1.4f * _dpi));
+            }
+        }
+
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            if (e.Item.Tag is TrayHeaderMeta) return;
+            TrayMenuItemMeta meta = e.Item.Tag as TrayMenuItemMeta;
+            bool danger = meta != null && meta.Danger;
+            Color ink = !e.Item.Enabled ? UiTheme.InkDisabled
+                : (danger && e.Item.Selected ? UiTheme.BrandRed : UiTheme.InkPrimary);
+            int textX = S(38);
+            Rectangle textRect = new Rectangle(textX, 0, Math.Max(10, e.Item.Width - textX - S(14)), e.Item.Height);
+            TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, textRect, ink,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
         }
     }
 }

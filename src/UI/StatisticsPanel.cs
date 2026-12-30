@@ -10,7 +10,7 @@ namespace CampusNetGuard
         private readonly DailyStatistics stats;
         private readonly float scale;
         private readonly ToolTip tips;
-        private readonly Label summary, range;
+        private readonly Label title, summary, range;
         private readonly RoundedButton chevron;
         private readonly Label session, nextAction;
         private readonly Label[] values = new Label[5];
@@ -85,6 +85,7 @@ namespace CampusNetGuard
             Size = new Size(S(432), S(ExpandedHeight - 12));
 
             var title = TextLabel(this, "运行统计", 2, 0, 74, 28, UiTheme.SizeBody, true, UiTheme.InkPrimary);
+            this.title = title;
             summary = TextLabel(this, "", 80, 0, 290, 28, UiTheme.SizeCaption, false, UiTheme.InkMuted);
             summary.Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right;
 
@@ -109,13 +110,14 @@ namespace CampusNetGuard
             nextAction.Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right;
             session.Visible = nextAction.Visible = false;
 
-            foreach (Control c in new Control[] { title, summary, chevron, session, nextAction })
+            foreach (Control c in new Control[] { title, summary, session, nextAction })
             {
                 c.Cursor = Cursors.Hand;
-                c.Click += delegate { toggleExpanded(); };
+                c.Click += delegate { if (!expanded) toggleExpanded(); };
             }
+            chevron.Click += delegate { toggleExpanded(); };
             tips.SetToolTip(summary, "从最早保留的记录开始累计。展开查看今日、周报和月报。");
-            Click += delegate { toggleExpanded(); };
+            Click += delegate { if (!expanded) toggleExpanded(); };
 
             var names = new[] { "累计", "今日", "周报", "月报" };
             for (int i = 0; i < names.Length; i++)
@@ -235,6 +237,11 @@ namespace CampusNetGuard
                 expanded = open;
                 if (!open) { period = StatisticsPeriod.Total; selected = null; }
             }
+            Cursor headerCursor = expanded ? Cursors.Default : Cursors.Hand;
+            Cursor = headerCursor;
+            title.Cursor = headerCursor;
+            session.Cursor = headerCursor;
+            nextAction.Cursor = headerCursor;
             var total = stats.Report(StatisticsPeriod.Total, today);
             summary.Visible = !expanded;
             chevron.Text = expanded ? "收起" : "展开";

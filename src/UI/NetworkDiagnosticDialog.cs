@@ -39,6 +39,7 @@ namespace CampusNetGuard
             ShowInTaskbar = MinimizeBox = MaximizeBox = false;
             KeyPreview = true;
             ClientSize = new Size(S(448), S(432));
+            UiTheme.ApplyWhiteTitleBar(this);
 
             _body = new Panel { BackColor = Color.White, Size = ClientSize };
             Controls.Add(_body);

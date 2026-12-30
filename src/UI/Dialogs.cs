@@ -44,6 +44,7 @@ namespace CampusNetGuard
             TopMost = true;
             ShowInTaskbar = true;
             ClientSize = new Size(S(426), S(220));
+            UiTheme.ApplyWhiteTitleBar(this);
             if (appIcon != null) Icon = appIcon;
 
             _badge = new Panel();
@@ -185,6 +186,7 @@ namespace CampusNetGuard
             StartPosition = FormStartPosition.CenterScreen;
             TopMost = true;
             ClientSize = new Size(S(412), S(168));
+            UiTheme.ApplyWhiteTitleBar(this);
             if (appIcon != null) Icon = appIcon;
 
             Label lblTitle = new Label();
@@ -333,6 +335,7 @@ namespace CampusNetGuard
             StartPosition = FormStartPosition.CenterScreen;
             TopMost = true;
             ClientSize = new Size(S(444), S(254));
+            UiTheme.ApplyWhiteTitleBar(this);
             if (appIcon != null) Icon = appIcon;
 
             _title = new Label();
@@ -906,6 +909,7 @@ namespace CampusNetGuard
             StartPosition = FormStartPosition.CenterScreen;
             ShowInTaskbar = true;
             ClientSize = new Size(S(436), S(222));
+            UiTheme.ApplyWhiteTitleBar(this);
             if (_iconGreen != null) Icon = _iconGreen;
 
             Panel badge = new Panel();
@@ -1261,6 +1265,7 @@ namespace CampusNetGuard
             StartPosition = FormStartPosition.CenterScreen;
             TopMost = true;
             ClientSize = new Size(S(404), S(168));
+            UiTheme.ApplyWhiteTitleBar(this);
             if (appIcon != null) Icon = appIcon;
 
             Label lblTitle = new Label();

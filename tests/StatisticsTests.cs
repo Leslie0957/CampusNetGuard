@@ -241,9 +241,10 @@ namespace CampusNetGuard
             stats.Sample(today);
             using (var tips = new ToolTip())
             {
+                int toggles = 0;
                 StatisticsPanel panel = null;
                 Action refresh = delegate { panel.ShowReport(today, true); panel.Height = panel.CardHeight - 12; };
-                using (panel = new StatisticsPanel(1, stats, tips, delegate {}, refresh))
+                using (panel = new StatisticsPanel(1, stats, tips, delegate { toggles++; }, refresh))
                 {
                     const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
                     Func<string, object> field = key => typeof(StatisticsPanel).GetField(key, flags).GetValue(panel);
@@ -253,10 +254,14 @@ namespace CampusNetGuard
                     var next = (Control)field("next");
                     var range = (Control)field("range");
                     var values = (Label[])field("values");
+                    var chevron = (Control)field("chevron");
+                    var title = (Control)field("title");
                     panel.Width = 400;
                     panel.CreateControl();
                     panel.ShowReport(today, false);
                     Verify(panel.CardHeight == 40 && ((Label)field("summary")).Text.Contains("重连成功 1 次"), "total collapsed");
+                    click(panel);
+                    Verify(toggles == 1, "collapsed panel click expands");
                     var session = (Label)field("session");
                     var nextAction = (Label)field("nextAction");
                     var body = (Panel)field("body");
@@ -266,6 +271,13 @@ namespace CampusNetGuard
                     Verify(session.Visible && session.Bottom <= panel.Height && nextAction.Left >= session.Right &&
                         nextAction.Visible && nextAction.Text.Contains("20:01:00"), "session visible when collapsed");
                     refresh();
+                    int beforeExpandedClick = toggles;
+                    click(panel);
+                    click(title);
+                    click(session);
+                    Verify(toggles == beforeExpandedClick, "expanded gap/header click does not collapse");
+                    click(chevron);
+                    Verify(toggles == beforeExpandedClick + 1, "only chevron click collapses when expanded");
                     Verify(body.Top >= session.Bottom && body.Bottom <= panel.Height && tips.GetToolTip(session) == "网关同步",
                         "expanded report below live session");
                     panel.SetSessionInfo("校园网已离线", "下次重试 20:02:00", null);
@@ -301,6 +313,24 @@ namespace CampusNetGuard
                     refresh();
                     Verify(values[2].Text == "1 次" && !next.Visible, "reopen defaults to total");
                 }
+            }
+            using (var host = new Form { StartPosition = FormStartPosition.Manual, Location = new Point(-3200, -3200), ShowInTaskbar = false, ClientSize = new Size(200, 120) })
+            using (var picker = new IntervalPicker { Font = UiTheme.CreateFont(UiTheme.SizeCaption, false) })
+            {
+                picker.SetBounds(20, 20, 90, 28);
+                host.Controls.Add(picker);
+                host.Show();
+                Application.DoEvents();
+                const BindingFlags mFlags = BindingFlags.Instance | BindingFlags.NonPublic;
+                var mouseDown = typeof(Control).GetMethod("OnMouseDown", mFlags);
+                mouseDown.Invoke(picker, new object[] { new MouseEventArgs(MouseButtons.Left, 1, 16, 14, 0) });
+                Verify(picker.IsDropDownOpen, "clicking interval text immediately opens dropdown");
+                var popup = (Control)typeof(IntervalPicker).GetField("_popupList", mFlags).GetValue(picker);
+                using (var bmp = new Bitmap(popup.Width, popup.Height))
+                    popup.DrawToBitmap(bmp, popup.ClientRectangle);
+                var dd = (ToolStripDropDown)typeof(IntervalPicker).GetField("_dropDown", mFlags).GetValue(picker);
+                dd.Close();
+                Verify(!picker.IsDropDownOpen, "dropdown closes cleanly");
             }
         }
     }
