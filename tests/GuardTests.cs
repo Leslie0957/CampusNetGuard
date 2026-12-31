@@ -198,6 +198,12 @@ namespace CampusNetGuard
             Check(DrComClient.IsLikelyPasswordMessage(""), "empty ret_code=1 treated as credential");
             Check(!DrComClient.IsValidUsableIPv4("198.18.0.1") && !DrComClient.IsValidUsableIPv4("169.254.138.64") && DrComClient.IsValidUsableIPv4("172.168.1.254"), "usable ipv4 validation");
             Check(DrComClient.NormalizeValidMac("00-00-00-00-00-00") == "" && DrComClient.NormalizeValidMac("AA:BB:CC:DD:A7:27") == "aabbccdda727", "mac normalization");
+
+            // 6. Default autostart and first-run visible password policy
+            Check(AppConfig.CreateDefault().StartWithWindows, "default autostart enabled");
+            Check(!ConfigStore.ShouldMaskPasswordInitially(""), "empty password visible on first input");
+            Check(!ConfigStore.ShouldMaskPasswordInitially(null), "null password visible on first input");
+            Check(ConfigStore.ShouldMaskPasswordInitially("demo-pass"), "saved password masked by default");
         }
     }
 }

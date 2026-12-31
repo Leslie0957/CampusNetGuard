@@ -85,8 +85,8 @@ namespace CampusNetGuard
 
         private static readonly string[][] CaptiveProbes = new string[][]
         {
-            new string[] { "1.1.1.1", "http://1.1.1.1/" },
             new string[] { "223.5.5.5", "http://223.5.5.5/" },
+            new string[] { "1.1.1.1", "http://1.1.1.1/" },
             new string[] { "msftconnecttest", "http://www.msftconnecttest.com/connecttest.txt" },
             new string[] { "apple", "http://captive.apple.com/hotspot-detect.html" }
         };

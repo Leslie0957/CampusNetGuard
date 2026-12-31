@@ -28,6 +28,9 @@ namespace CampusNetGuard
         public bool? HasStartedGuardOnce { get; set; }
         public long LastLoginUtcTicks { get; set; }
 
+        [ScriptIgnore]
+        public bool IsFreshConfig { get; set; }
+
         public static AppConfig CreateDefault()
         {
             AppConfig c = new AppConfig();
@@ -43,7 +46,7 @@ namespace CampusNetGuard
             c.ScheduleMinute = 0;
             c.PortalHost = SchoolPreset.Cqcai.PortalHost;
             c.PortalPort = SchoolPreset.Cqcai.PortalPort;
-            c.StartWithWindows = false;
+            c.StartWithWindows = true;
             c.ShowReconnectPopup = true;
             c.ShowSessionBanner = true;
             c.HasStartedGuardOnce = false;
@@ -106,13 +109,20 @@ namespace CampusNetGuard
             }
         }
 
+        public static bool ShouldMaskPasswordInitially(string plainPassword)
+        {
+            return !string.IsNullOrEmpty(plainPassword);
+        }
+
         public static AppConfig Load()
         {
             AppConfig cfg = AppConfig.CreateDefault();
+            bool existed = false;
             try
             {
                 if (File.Exists(ConfigPath))
                 {
+                    existed = true;
                     string json = File.ReadAllText(ConfigPath, Encoding.UTF8);
                     JavaScriptSerializer ser = new JavaScriptSerializer();
                     AppConfig loaded = ser.Deserialize<AppConfig>(json);
@@ -138,7 +148,8 @@ namespace CampusNetGuard
             if (!cfg.ShowSessionBanner.HasValue) cfg.ShowSessionBanner = true;
             if (!cfg.HasStartedGuardOnce.HasValue) cfg.HasStartedGuardOnce = cfg.GuardEnabled;
 
-            cfg.StartWithWindows = IsAutoStartEnabled();
+            cfg.IsFreshConfig = !existed;
+            cfg.StartWithWindows = existed ? IsAutoStartEnabled() : true;
             return cfg;
         }
 

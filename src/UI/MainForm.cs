@@ -311,7 +311,22 @@ namespace CampusNetGuard
             if (!IsHandleCreated) CreateHandle();
             StartShowEventListener();
 
-            if (ConfigStore.SyncAutoStartPathIfEnabled())
+            if (_cfg.IsFreshConfig)
+            {
+                try { ConfigStore.SetAutoStart(true); } catch { }
+                _cfg.StartWithWindows = ConfigStore.IsAutoStartEnabled();
+                _cfg.IsFreshConfig = false;
+                _chkAutoStart.CheckedChanged -= OnAutoStartCheckedChanged;
+                _chkAutoStart.Checked = _cfg.StartWithWindows;
+                _chkAutoStart.CheckedChanged += OnAutoStartCheckedChanged;
+                UpdateGuardModeSummary();
+                try { ConfigStore.Save(_cfg); } catch { }
+                if (_cfg.StartWithWindows)
+                {
+                    AppendLog("已默认开启开机自启动（静默托盘启动），可在「守护设置」关闭。");
+                }
+            }
+            else if (ConfigStore.SyncAutoStartPathIfEnabled())
             {
                 AppendLog("已自动修复开机自启动路径为当前程序位置。");
             }
@@ -753,23 +768,21 @@ namespace CampusNetGuard
             _cardCred.Controls.Add(passWrap);
 
             _btnTogglePass = new RoundedButton();
-            _btnTogglePass.Text = "显示";
+            _btnTogglePass.Text = "隐藏";
             _btnTogglePass.Location = new Point(S(380), S(58));
             _btnTogglePass.Size = new Size(S(64), S(34));
             _btnTogglePass.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _btnTogglePass.CornerRadius = S(7);
             UiTheme.StyleSecondary(_btnTogglePass);
-            _btnTogglePass.Icon = UiIconKind.Eye;
+            _btnTogglePass.Icon = UiIconKind.EyeOff;
             _btnTogglePass.IconSize = S(13);
             _btnTogglePass.Font = UiTheme.CreateFont(UiTheme.SizeCaption, false);
             _btnTogglePass.Click += delegate
             {
-                _txtPass.UseSystemPasswordChar = !_txtPass.UseSystemPasswordChar;
-                _btnTogglePass.Text = _txtPass.UseSystemPasswordChar ? "显示" : "隐藏";
-                _btnTogglePass.Icon = _txtPass.UseSystemPasswordChar ? UiIconKind.Eye : UiIconKind.EyeOff;
-                _btnTogglePass.Invalidate();
+                SetPasswordMasked(!_txtPass.UseSystemPasswordChar);
             };
             _cardCred.Controls.Add(_btnTogglePass);
+            SetPasswordMasked(false);
 
             Label lblDevice = new Label();
             lblDevice.Text = "设备类型";
@@ -1339,13 +1352,24 @@ namespace CampusNetGuard
             _showListenerThread.Start();
         }
 
+        private void SetPasswordMasked(bool masked)
+        {
+            if (_txtPass == null || _btnTogglePass == null) return;
+            _txtPass.UseSystemPasswordChar = masked;
+            _btnTogglePass.Text = masked ? "显示" : "隐藏";
+            _btnTogglePass.Icon = masked ? UiIconKind.Eye : UiIconKind.EyeOff;
+            _btnTogglePass.Invalidate();
+        }
+
         private void ApplyConfigToUi()
         {
             _syncingModeSwitch = true;
             try
             {
                 _txtUser.Text = _cfg.Username ?? "";
-                _txtPass.Text = ConfigStore.DecryptPassword(_cfg.PasswordEncrypted);
+                string plainPass = ConfigStore.DecryptPassword(_cfg.PasswordEncrypted);
+                _txtPass.Text = plainPass;
+                SetPasswordMasked(ConfigStore.ShouldMaskPasswordInitially(plainPass));
                 SelectDeviceType(_cfg.DeviceType, false);
                 _chkAutoRecover.Checked = _cfg.AutoRecoverOnDrop;
 
@@ -2045,6 +2069,7 @@ namespace CampusNetGuard
 
         private void OnAutoStartCheckedChanged(object sender, EventArgs e)
         {
+            if (!_uiReady || _syncingModeSwitch) return;
             try
             {
                 ConfigStore.SetAutoStart(_chkAutoStart.Checked);
@@ -2096,6 +2121,7 @@ namespace CampusNetGuard
                 _cfg.GuardEnabled = true;
                 _cfg.HasStartedGuardOnce = true;
                 SaveUiToConfig(true);
+                SetPasswordMasked(true);
                 UpdateGuardButtonVisual();
                 SetGuardSettingsExpanded(false, true);
                 UpdateSessionInfo();
