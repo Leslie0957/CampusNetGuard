@@ -154,7 +154,8 @@ namespace CampusNetGuard
         WindowMaximize,
         WindowRestore,
         Logout,
-        Power
+        Power,
+        ArrowUpCircle
     }
 
     internal static class UiIcons
@@ -325,7 +326,84 @@ namespace CampusNetGuard
                         g.DrawArc(pen, rc(2.6f, 3.2f, 10.8f, 10.8f), -50f, 280f);
                         g.DrawLine(pen, pt(8.0f, 1.8f), pt(8.0f, 7.4f));
                         break;
+
+                    case UiIconKind.ArrowUpCircle:
+                        g.DrawEllipse(pen, rc(2.0f, 2.0f, 12.0f, 12.0f));
+                        g.DrawLine(pen, pt(8.0f, 11.1f), pt(8.0f, 5.2f));
+                        g.DrawLines(pen, new PointF[] { pt(5.3f, 7.6f), pt(8.0f, 4.9f), pt(10.7f, 7.6f) });
+                        break;
                 }
+            }
+        }
+    }
+
+    internal static class TrayBadgeIcons
+    {
+        // High-contrast warm amber stands out sharply against the crimson school seal
+        // on both dark and light Windows taskbars, without conflicting with online green.
+        public static readonly Color UpdateDotColor = Color.FromArgb(245, 158, 11);
+
+        public static Bitmap BuildIconBitmap(Image baseImage, int size, bool showBadge, float opacity)
+        {
+            int dim = Math.Max(16, size);
+            Bitmap bmp = new Bitmap(dim, dim, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.Clear(Color.Transparent);
+
+                float scale = dim / 32f;
+                RectangleF iconRect = showBadge
+                    ? new RectangleF(0f, 4.5f * scale, 26.5f * scale, 26.5f * scale)
+                    : new RectangleF(0f, 0f, dim, dim);
+
+                if (baseImage != null)
+                {
+                    if (opacity >= 0.99f)
+                    {
+                        g.DrawImage(baseImage, iconRect);
+                    }
+                    else
+                    {
+                        System.Drawing.Imaging.ColorMatrix cm = new System.Drawing.Imaging.ColorMatrix();
+                        cm.Matrix33 = Math.Max(0f, Math.Min(1f, opacity));
+                        using (System.Drawing.Imaging.ImageAttributes ia = new System.Drawing.Imaging.ImageAttributes())
+                        {
+                            ia.SetColorMatrix(cm, System.Drawing.Imaging.ColorMatrixFlag.Default, System.Drawing.Imaging.ColorAdjustType.Bitmap);
+                            g.DrawImage(baseImage, Rectangle.Round(iconRect), 0, 0, baseImage.Width, baseImage.Height, GraphicsUnit.Pixel, ia);
+                        }
+                    }
+                }
+
+                if (showBadge)
+                {
+                    float cx = 23.5f * scale;
+                    float cy = 8.5f * scale;
+                    float outerR = 8.0f * scale;
+                    float innerR = 5.6f * scale;
+
+                    using (SolidBrush halo = new SolidBrush(Color.White))
+                    {
+                        g.FillEllipse(halo, cx - outerR, cy - outerR, outerR * 2f, outerR * 2f);
+                    }
+                    using (SolidBrush dot = new SolidBrush(UpdateDotColor))
+                    {
+                        g.FillEllipse(dot, cx - innerR, cy - innerR, innerR * 2f, innerR * 2f);
+                    }
+                }
+            }
+            return bmp;
+        }
+
+        public static Icon CreateIcon(Image baseImage, int size, bool showBadge, float opacity, out IntPtr rawHicon)
+        {
+            rawHicon = IntPtr.Zero;
+            using (Bitmap bmp = BuildIconBitmap(baseImage, size, showBadge, opacity))
+            {
+                rawHicon = bmp.GetHicon();
+                return Icon.FromHandle(rawHicon);
             }
         }
     }
@@ -1034,11 +1112,18 @@ namespace CampusNetGuard
     {
         public UiIconKind Icon { get; set; }
         public bool Danger { get; set; }
+        public bool Accent { get; set; }
 
         public TrayMenuItemMeta(UiIconKind icon, bool danger)
+            : this(icon, danger, false)
+        {
+        }
+
+        public TrayMenuItemMeta(UiIconKind icon, bool danger, bool accent)
         {
             Icon = icon;
             Danger = danger;
+            Accent = accent;
         }
     }
 
@@ -1141,10 +1226,11 @@ namespace CampusNetGuard
 
             TrayMenuItemMeta meta = e.Item.Tag as TrayMenuItemMeta;
             bool danger = meta != null && meta.Danger;
+            bool accent = meta != null && meta.Accent;
             if (e.Item.Enabled && e.Item.Selected)
             {
                 RectangleF rect = new RectangleF(S(6), S(1), Math.Max(10, e.Item.Width - S(12)), Math.Max(10, e.Item.Height - S(2)));
-                Color bg = danger ? UiTheme.BrandRedSoft : UiTheme.SurfaceSubtle;
+                Color bg = (danger || accent) ? UiTheme.BrandRedSoft : UiTheme.SurfaceSubtle;
                 using (GraphicsPath path = UiDraw.CreateRoundedRect(rect, S(6)))
                 using (SolidBrush br = new SolidBrush(bg))
                 {
@@ -1155,8 +1241,9 @@ namespace CampusNetGuard
             if (meta != null && meta.Icon != UiIconKind.None)
             {
                 Color iconCol = !e.Item.Enabled ? UiTheme.InkDisabled
+                    : (accent ? UiTheme.BrandRed
                     : (danger && e.Item.Selected ? UiTheme.BrandRed
-                    : (e.Item.Selected ? UiTheme.InkPrimary : UiTheme.InkSecondary));
+                    : (e.Item.Selected ? UiTheme.InkPrimary : UiTheme.InkSecondary)));
                 float iconDim = S(14);
                 float ix = S(16);
                 float iy = (e.Item.Height - iconDim) / 2f;
@@ -1169,8 +1256,10 @@ namespace CampusNetGuard
             if (e.Item.Tag is TrayHeaderMeta) return;
             TrayMenuItemMeta meta = e.Item.Tag as TrayMenuItemMeta;
             bool danger = meta != null && meta.Danger;
+            bool accent = meta != null && meta.Accent;
             Color ink = !e.Item.Enabled ? UiTheme.InkDisabled
-                : (danger && e.Item.Selected ? UiTheme.BrandRed : UiTheme.InkPrimary);
+                : (accent ? UiTheme.BrandRed
+                : (danger && e.Item.Selected ? UiTheme.BrandRed : UiTheme.InkPrimary));
             int textX = S(38);
             Rectangle textRect = new Rectangle(textX, 0, Math.Max(10, e.Item.Width - textX - S(14)), e.Item.Height);
             TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, textRect, ink,

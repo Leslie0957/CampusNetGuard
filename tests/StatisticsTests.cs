@@ -332,6 +332,66 @@ namespace CampusNetGuard
                 dd.Close();
                 Verify(!picker.IsDropDownOpen, "dropdown closes cleanly");
             }
+            TrayBadgeAndMenu();
+        }
+
+        private static void TrayBadgeAndMenu()
+        {
+            using (var baseBmp = new Bitmap(32, 32))
+            using (var g = Graphics.FromImage(baseBmp))
+            {
+                g.Clear(UiTheme.BrandRed);
+                using (var normalBmp = TrayBadgeIcons.BuildIconBitmap(baseBmp, 32, false, 1.0f))
+                using (var badgedBmp = TrayBadgeIcons.BuildIconBitmap(baseBmp, 32, true, 1.0f))
+                using (var dimBmp = TrayBadgeIcons.BuildIconBitmap(baseBmp, 32, false, 0.35f))
+                {
+                    Color dotPx = badgedBmp.GetPixel(24, 8);
+                    Color normalPx = normalBmp.GetPixel(24, 8);
+                    Color dimPx = dimBmp.GetPixel(10, 16);
+                    Color solidPx = normalBmp.GetPixel(10, 16);
+                    Verify(dotPx.R == TrayBadgeIcons.UpdateDotColor.R && dotPx.G == TrayBadgeIcons.UpdateDotColor.G &&
+                        dotPx.B == TrayBadgeIcons.UpdateDotColor.B && dotPx.A == 255, "tray update badge dot pixel color");
+                    Verify(normalPx.G < 60 && dotPx.G > 140, "tray badge distinct from crimson seal");
+                    Verify(dimPx.A > 40 && dimPx.A < solidPx.A / 2, "tray blink dim frame reduces opacity");
+                }
+                IntPtr hIcon = IntPtr.Zero;
+                try
+                {
+                    using (Icon ico = TrayBadgeIcons.CreateIcon(baseBmp, 32, true, 1.0f, out hIcon))
+                    {
+                        Verify(ico != null && ico.Width == 32 && hIcon != IntPtr.Zero, "badged tray HICON created");
+                    }
+                }
+                finally
+                {
+                    if (hIcon != IntPtr.Zero) FullscreenHelper.DestroyIcon(hIcon);
+                }
+            }
+
+            int hNoUpdate = MainForm.ComputeTrayMenuHeight(6, 54, 8, 32, false);
+            int hWithUpdate = MainForm.ComputeTrayMenuHeight(6, 54, 8, 32, true);
+            Verify(hWithUpdate - hNoUpdate == 32, "tray menu grows by one row for update item");
+
+            string tipNormal = MainForm.FormatTrayTooltip("校园网在线 · 守护中", "已在线 1时20分", null);
+            string tipUpdate = MainForm.FormatTrayTooltip("校园网在线 · 守护中", "已在线 1时20分", "2.3.4");
+            string tipLong = MainForm.FormatTrayTooltip(new string('A', 80), "detail", "2.3.4");
+            Verify(tipNormal.Contains("已在线") && !tipNormal.Contains("发现新版本"), "normal tray tooltip");
+            Verify(tipUpdate.StartsWith("发现新版本 v2.3.4\n", StringComparison.Ordinal) && tipUpdate.Length <= 63, "update tray tooltip");
+            Verify(tipLong.Length == 63, "tray tooltip clamped to 63 chars");
+
+            using (var menu = new ContextMenuStrip())
+            {
+                menu.Renderer = new ModernTrayMenuRenderer(1.0f);
+                menu.AutoSize = false;
+                menu.Size = new Size(216, hWithUpdate);
+                var hdr = new ToolStripMenuItem { Enabled = false, AutoSize = false, Size = new Size(216, 54), Tag = new TrayHeaderMeta() };
+                var upd = new ToolStripMenuItem("发现新版本 v2.3.4") { AutoSize = false, Size = new Size(216, 32), Tag = new TrayMenuItemMeta(UiIconKind.ArrowUpCircle, false, true) };
+                menu.Items.Add(hdr);
+                menu.Items.Add(upd);
+                using (var bmp = new Bitmap(menu.Width, menu.Height))
+                    menu.DrawToBitmap(bmp, new Rectangle(0, 0, menu.Width, menu.Height));
+                Verify(true, "accent update tray menu renders cleanly");
+            }
         }
     }
 }

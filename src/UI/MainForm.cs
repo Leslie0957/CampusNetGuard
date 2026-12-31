@@ -107,6 +107,15 @@ namespace CampusNetGuard
         private RunLogBox _txtLog;
 
         private NotifyIcon _trayIcon;
+        private Icon _trayIconNormal;
+        private Icon _trayIconUpdate;
+        private Icon _trayIconBlink;
+        private IntPtr _hTrayIconUpdate = IntPtr.Zero;
+        private IntPtr _hTrayIconBlink = IntPtr.Zero;
+        private System.Windows.Forms.Timer _updateBlinkTimer;
+        private int _updateBlinkRemaining = 0;
+        private bool _updateBlinkPhase = false;
+        private bool _trayUpdateDismissed = false;
         private System.Windows.Forms.Timer _tickTimer;
         private System.Windows.Forms.Timer _sessionUiTimer;
         private System.Windows.Forms.Timer _quickCheckTimer;
@@ -1089,8 +1098,9 @@ namespace CampusNetGuard
             }
 
             ContextMenuStrip trayMenu = CreateTrayMenu();
+            _trayIconNormal = appIcon != null ? appIcon : SystemIcons.Application;
             _trayIcon = new NotifyIcon();
-            _trayIcon.Icon = appIcon != null ? appIcon : SystemIcons.Application;
+            _trayIcon.Icon = _trayIconNormal;
             _trayIcon.Text = "校园网登录工具";
             _trayIcon.ContextMenuStrip = trayMenu;
             _trayIcon.Visible = true;
@@ -1240,6 +1250,7 @@ namespace CampusNetGuard
             else if (_wasMinimized)
             {
                 _wasMinimized = false;
+                StopTrayUpdateBlink();
                 if (IsSessionInfoEnabled()) UpdateSessionInfo();
                 if (_uiReady && !_isBusy && !_quickCheckTimer.Enabled && !Sleeping && !_retry.Pending &&
                     (DateTime.UtcNow - _lastDropCheckUtc).TotalSeconds >= 5)
@@ -1261,6 +1272,7 @@ namespace CampusNetGuard
 
         private void RestoreFromTray()
         {
+            StopTrayUpdateBlink();
             Show();
             WindowState = FormWindowState.Normal;
             if (IsSessionInfoEnabled())
@@ -1324,6 +1336,7 @@ namespace CampusNetGuard
                 _trayIcon.ContextMenuStrip.Dispose();
                 _trayIcon.Dispose();
             }
+            DisposeTrayUpdateIcons();
             Application.Exit();
         }
 
@@ -2254,6 +2267,161 @@ namespace CampusNetGuard
             }
         }
 
+        private bool HasPendingUpdate()
+        {
+            return _pendingUpdate != null && _pendingUpdate.HasUpdate;
+        }
+
+        private void EnsureTrayUpdateIcons()
+        {
+            if (_trayIconUpdate != null && _trayIconBlink != null) return;
+            try
+            {
+                Image baseImg = (_picLogo != null && _picLogo.Image != null) ? _picLogo.Image : null;
+                Bitmap fallbackBmp = null;
+                try
+                {
+                    if (baseImg == null && _trayIconNormal != null)
+                    {
+                        fallbackBmp = _trayIconNormal.ToBitmap();
+                        baseImg = fallbackBmp;
+                    }
+                    if (_trayIconUpdate == null)
+                    {
+                        _trayIconUpdate = TrayBadgeIcons.CreateIcon(baseImg, 32, true, 1.0f, out _hTrayIconUpdate);
+                    }
+                    if (_trayIconBlink == null)
+                    {
+                        _trayIconBlink = TrayBadgeIcons.CreateIcon(baseImg, 32, false, 0.35f, out _hTrayIconBlink);
+                    }
+                }
+                finally
+                {
+                    if (fallbackBmp != null) fallbackBmp.Dispose();
+                }
+            }
+            catch { }
+        }
+
+        private void ApplyTrayIconState()
+        {
+            if (_exiting || _trayIcon == null) return;
+            bool showBadge = HasPendingUpdate() && !_trayUpdateDismissed;
+            if (showBadge)
+            {
+                EnsureTrayUpdateIcons();
+                Icon target = _trayIconUpdate != null ? _trayIconUpdate : _trayIconNormal;
+                if (target != null && _trayIcon.Icon != target) _trayIcon.Icon = target;
+            }
+            else
+            {
+                if (_trayIconNormal != null && _trayIcon.Icon != _trayIconNormal) _trayIcon.Icon = _trayIconNormal;
+            }
+        }
+
+        private void StartTrayUpdateReminder(bool allowBlink)
+        {
+            if (_exiting || _trayIcon == null || !HasPendingUpdate()) return;
+            _trayUpdateDismissed = false;
+            EnsureTrayUpdateIcons();
+            ApplyTrayIconState();
+
+            bool windowHiddenOrMinimized = !Visible || WindowState == FormWindowState.Minimized;
+            if (!allowBlink || !windowHiddenOrMinimized || _trayIconUpdate == null || _trayIconBlink == null) return;
+            if (FullscreenHelper.IsUserInFullscreen(Handle)) return;
+
+            if (_updateBlinkTimer == null)
+            {
+                _updateBlinkTimer = new System.Windows.Forms.Timer();
+                _updateBlinkTimer.Interval = 600;
+                _updateBlinkTimer.Tick += OnUpdateBlinkTimerTick;
+            }
+            _updateBlinkRemaining = 16; // ~9.6s restrained blink, then stays permanently badged
+            _updateBlinkPhase = false;
+            _trayIcon.Icon = _trayIconUpdate;
+            _updateBlinkTimer.Start();
+        }
+
+        private void OnUpdateBlinkTimerTick(object sender, EventArgs e)
+        {
+            if (_exiting || _trayIcon == null || !HasPendingUpdate() || _trayUpdateDismissed)
+            {
+                StopTrayUpdateBlink();
+                return;
+            }
+            if (FullscreenHelper.IsUserInFullscreen(Handle) || _updateBlinkRemaining <= 0)
+            {
+                StopTrayUpdateBlink();
+                return;
+            }
+            _updateBlinkRemaining--;
+            _updateBlinkPhase = !_updateBlinkPhase;
+            Icon nextIcon = _updateBlinkPhase ? _trayIconBlink : _trayIconUpdate;
+            if (nextIcon != null) _trayIcon.Icon = nextIcon;
+        }
+
+        private void StopTrayUpdateBlink()
+        {
+            if (_updateBlinkTimer != null)
+            {
+                _updateBlinkTimer.Stop();
+            }
+            _updateBlinkRemaining = 0;
+            _updateBlinkPhase = false;
+            ApplyTrayIconState();
+        }
+
+        private void DisposeTrayUpdateIcons()
+        {
+            if (_updateBlinkTimer != null)
+            {
+                _updateBlinkTimer.Stop();
+                _updateBlinkTimer.Dispose();
+                _updateBlinkTimer = null;
+            }
+            if (_trayIconUpdate != null)
+            {
+                _trayIconUpdate.Dispose();
+                _trayIconUpdate = null;
+            }
+            if (_trayIconBlink != null)
+            {
+                _trayIconBlink.Dispose();
+                _trayIconBlink = null;
+            }
+            if (_hTrayIconUpdate != IntPtr.Zero)
+            {
+                FullscreenHelper.DestroyIcon(_hTrayIconUpdate);
+                _hTrayIconUpdate = IntPtr.Zero;
+            }
+            if (_hTrayIconBlink != IntPtr.Zero)
+            {
+                FullscreenHelper.DestroyIcon(_hTrayIconBlink);
+                _hTrayIconBlink = IntPtr.Zero;
+            }
+        }
+
+        private void ResetUpdateUiState()
+        {
+            _pendingUpdate = null;
+            _trayUpdateDismissed = false;
+            if (_btnCheckUpdate != null)
+            {
+                UiTheme.StyleSecondary(_btnCheckUpdate);
+                _btnCheckUpdate.Text = "检查更新";
+                _btnCheckUpdate.Icon = UiIconKind.Refresh;
+                _btnCheckUpdate.ShowDot = false;
+                _btnCheckUpdate.Invalidate();
+            }
+            if (_updateBanner != null && _updateBanner.Visible)
+            {
+                _updateBanner.Visible = false;
+                RelayoutMainContent(true);
+            }
+            StopTrayUpdateBlink();
+            RefreshDashboard();
+        }
+
         private void ShowUpdateBanner(UpdateCheckResult info)
         {
             if (info == null || !info.HasUpdate || _updateBanner == null || _contentHost == null) return;
@@ -2276,10 +2444,14 @@ namespace CampusNetGuard
                 _updateBanner.Visible = true;
                 RelayoutMainContent(true);
             }
+            ApplyTrayIconState();
+            RefreshDashboard();
         }
 
         private void HideUpdateBanner()
         {
+            _trayUpdateDismissed = true;
+            StopTrayUpdateBlink();
             if (_updateBanner == null || _contentHost == null || !_updateBanner.Visible) return;
             _updateBanner.Visible = false;
             RelayoutMainContent(true);
@@ -2287,6 +2459,7 @@ namespace CampusNetGuard
 
         private void OpenPendingUpdateDialog()
         {
+            StopTrayUpdateBlink();
             if (_pendingUpdate == null || _refreshBeforeDownload || _isCheckingUpdate)
                 TriggerUpdateCheckAsync(false);
             else ShowUpdateDialog(_pendingUpdate);
@@ -2295,10 +2468,12 @@ namespace CampusNetGuard
         private void ShowUpdateDialog(UpdateCheckResult result)
         {
             if (_exiting || _updateDialog != null) return;
+            StopTrayUpdateBlink();
             using (var dlg = new UpdateAvailableDialog(_dpiScale, Icon, result, _updates, delegate(UpdateCheckResult fresh)
             {
                 _refreshBeforeDownload = !fresh.HasUpdate;
                 if (fresh.HasUpdate) ShowUpdateBanner(fresh);
+                else if (fresh.State == UpdateState.Current) ResetUpdateUiState();
             }, ExitApplication))
             {
                 _updateDialog = dlg;
@@ -2361,10 +2536,12 @@ namespace CampusNetGuard
             _refreshBeforeDownload = !result.HasUpdate;
             if (result.HasUpdate)
             {
+                if (!silent) _trayUpdateDismissed = false;
                 ShowUpdateBanner(result);
                 if (_notifiedUpdateVersion != result.LatestVersion)
                 {
                     _notifiedUpdateVersion = result.LatestVersion;
+                    StartTrayUpdateReminder(silent);
                     string message = "发现新版本 v" + result.LatestVersion;
                     AppendLog(message + "，点击顶部横幅查看更新公告。");
                     if (silent && !Visible && !FullscreenHelper.IsUserInFullscreen(Handle))
@@ -2373,15 +2550,26 @@ namespace CampusNetGuard
                         ShowTrayTip(message, "点击此处查看更新公告并一键升级。", ToolTipIcon.Info);
                     }
                 }
+                else
+                {
+                    ApplyTrayIconState();
+                }
                 if (!silent) ShowUpdateDialog(result);
             }
-            else if (!silent)
+            else
             {
-                AppendLog(result.Message);
                 if (result.State == UpdateState.Current)
-                    MessageBox.Show(Visible ? (IWin32Window)this : null, result.Message, "检查更新",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
-                else ShowUpdateDialog(result);
+                {
+                    ResetUpdateUiState();
+                }
+                if (!silent)
+                {
+                    AppendLog(result.Message);
+                    if (result.State == UpdateState.Current)
+                        MessageBox.Show(Visible ? (IWin32Window)this : null, result.Message, "检查更新",
+                            MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    else ShowUpdateDialog(result);
+                }
             }
         }
 
