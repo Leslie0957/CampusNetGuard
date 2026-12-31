@@ -1,12 +1,12 @@
 {
-  "version": "2.3.2",
-  "tag": "v2.3.2",
-  "name": "v2.3.2",
-  "asset_name": "CampusNetGuard-v2.3.2-win.exe",
-  "sha256": "94e040610ad20a1d7ae1ad71a552d90f893056b32ea5e036d98d9c05dafc36ac",
-  "release_url": "https://github.com/Leslie0957/CampusNetGuard/releases/tag/v2.3.2",
-  "download_url": "https://github.com/Leslie0957/CampusNetGuard/releases/download/v2.3.2/CampusNetGuard-v2.3.2-win.exe",
-  "checksum_url": "https://github.com/Leslie0957/CampusNetGuard/releases/download/v2.3.2/SHA256SUMS.txt",
-  "notes": "### 更新摘要\n- 修复跨网段或楼栋下因无法获取真实校园网接入设备参数而登录失败（如返回 512）的问题。\n- 离线认证探测改为优先直连公网 IP 捕获跳转参数，绕过离线 DNS 超时，并成对使用真实接入参数。\n- 修复多网卡或开启 VPN 时可能抓错网卡地址的问题，按网关识别到的本机 IP 精确匹配对应网卡。\n- 优化登录失败日志，完整记录网关返回码与参数来源（已脱敏），遇到非密码拒绝时不再误提示密码错误。\n\n### 详细说明\n- **裸 IP 优先的门户跳转探测**　此前离线检测仅请求微软连通性域名，未联网时极易因 DNS 超时漏抓真实接入设备参数而回落到旧网段预设。现按 `1.1.1.1` → `223.5.5.5` → 微软 / 苹果探测地址顺序抓取，跳过离线 DNS 阻塞，最快几十毫秒即可捕获校园网跳转中的 `wlanacip`/`nasip`、`wlanacname`、`vlanid` 等真实参数，并增加来源与合法性校验。\n- **AC 参数成对使用与按网段缓存**　动态捕获到的 AC IP 与 AC 名称严格成对覆盖，不再与旧兜底预设混拼；按当前本机网段缓存已验证过的动态 AC 参数（切网时自动清空），仅在全部探测失败且无同网段记录时才整体回退兜底预设。\n- **多网卡 / VPN 精确匹配 MAC**　网关未返回本机 MAC 时，严格按网关识别到的本机 IP 精确查找对应物理网卡的 MAC，禁止直接拿系统列表里第一张网卡或虚拟网卡 MAC 顶替；无匹配网卡时不伪造错误 MAC。\n- **配置缓存重置与脱敏诊断日志**　注销完成后自动重置门户配置缓存，避免注销重登复用在线旧配置；登录成功、重试失败及连续两次拒绝触发暂停时均完整记录脱敏参数来源（AC/MAC 来源）及 HTTP 状态与 `ret_code`，并区分网关业务拒绝码（如 `512`）与账号密码错误提示，同时保留防锁号保护。\n- **离线检测与回归测试**　同步更新 `offline_probe.ps1` 优先探测裸 IP 并回传探测到的 AC/VLAN 参数；新增 15 项多网卡、VPN、跳转解析、成对 AC 与错误码分类离线回归测试。",
-  "published_at": "2026-12-30T19:18:58Z"
+  "version": "2.3.3",
+  "tag": "v2.3.3",
+  "name": "v2.3.3",
+  "asset_name": "CampusNetGuard-v2.3.3-win.exe",
+  "sha256": "791773754f4503c89690b133ea5d5b65fc76d109f7019a799e5e257b1073c51d",
+  "release_url": "https://github.com/Leslie0957/CampusNetGuard/releases/tag/v2.3.3",
+  "download_url": "https://github.com/Leslie0957/CampusNetGuard/releases/download/v2.3.3/CampusNetGuard-v2.3.3-win.exe",
+  "checksum_url": "https://github.com/Leslie0957/CampusNetGuard/releases/download/v2.3.3/SHA256SUMS.txt",
+  "notes": "### 更新摘要\n- 新装首次运行时默认开启「开机自启动」，省去手动配置的步骤（已安装老用户仍保留各自原有设置）。\n- 首次输入校园网密码时默认明文可见，方便核对防输错；保存并开启守护后及后续启动默认隐藏为圆点，随时可点击显示或隐藏。\n- 优化离线跳转探测顺序，优先走国内直连 IP 探测，开启 VPN 时也能更快命中校园网真实接入参数。\n\n### 详细说明\n- **默认开启开机自启动**　首次在电脑上运行（尚无本地配置）时自动开启开机静默自启动并同步写入注册表，用户仍可在「守护设置」中随时关闭；已使用过旧版本的用户保持原有开机自启开关状态不被覆盖。\n- **密码首次输入明文、保存后自动掩码**　尚未保存密码时，密码框默认明文展示且右侧按钮为「隐藏」，避免首次输入打错字；点击「开启守护」保存密码后以及后续每次打开软件，密码框自动恢复圆点掩码保护隐私，可随时点「显示」查看。\n- **优化离线探测顺序**　调整裸 IP 探测优先级为 `223.5.5.5` 优先于 `1.1.1.1`，在开启分流 VPN 时无需等待境外 IP 超时即可秒级获取校园网跳转参数。",
+  "published_at": "2026-12-31T01:38:19Z"
 }
